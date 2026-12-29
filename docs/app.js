@@ -4,12 +4,14 @@ import * as T from './telas.js';
 import { desenhar } from './graficos.js';
 
 const raiz = document.getElementById('raiz'), {h} = T, $ = s => raiz.querySelector(s);
-const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas'};
+const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas', folgas: 'Feriados e férias'};
+const FUTURO = ['metas', 'folgas']; // abas de cadastro: por ano, e vão até o ano que vem
+const SQL_FOLGAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/feriados_ferias.sql';
 const cuiaba = (d, o) => d.toLocaleString('sv-SE', {timeZone: 'America/Cuiaba', ...o});
 const hojeAgora = () => cuiaba(new Date()).slice(0, 10);
 class Aviso extends Error {}
 
-let sb, base = null, cache = new Map(), pedido = 0;
+let sb, base = null, cache = new Map(), pedido = 0, recado = '';
 
 // ---------------------------------------------------------------- dados
 /** Lê a tabela inteira, em partes (o Supabase devolve no máximo 1.000 linhas por vez). */
@@ -25,15 +27,24 @@ async function ler(tabela, ordem, filtro = q => q) {
   }
 }
 async function carregarBase() {
-  const [vendedores, carga, metas] = await Promise.all([ler('vendedores', ['cod']), ler('carga', ['unica']), ler('metas', ['mes', 'ven'])]);
+  const [vendedores, carga, metas, folgas] = await Promise.all([ler('vendedores', ['cod']), ler('carga', ['unica']), ler('metas', ['mes', 'ven']), lerFolgas()]);
   if (!carga.length) {
     const {data} = await sb.auth.getUser();
     throw new Aviso(`O login funcionou, mas não há dados para mostrar. Ou ${data.user?.email ?? 'este usuário'} ainda não foi liberado (liberar_acesso.sql), ou a primeira atualização ainda não rodou no GitHub.`);
   }
-  const b = {nomes: new Map(vendedores.map(x => [x.cod, titulo(x.nome)])), carga: carga[0], metas: {}};
+  const b = {nomes: new Map(vendedores.map(x => [x.cod, titulo(x.nome)])), carga: carga[0], metas: {}, folgas};
   for (const m of metas) (b.metas[m.mes] ??= {})[m.ven] = +m.valor;
   return b;
 }
+const semTabela = e => e?.code === 'PGRST205' || e?.code === '42P01';
+/** Feriados e férias cadastrados. Sem as tabelas, o painel segue só com os feriados fixos. */
+async function lerFolgas() {
+  try {
+    const [feriados, ferias] = await Promise.all([ler('feriados', ['dia']), ler('ferias', ['de', 'ven'])]);
+    return {feriados, ferias};
+  } catch (e) { if (semTabela(e)) return {falta: true, feriados: [], ferias: []}; throw e; }
+}
+const extras = () => ({...C.SEM_EXPEDIENTE, ...Object.fromEntries(base.folgas.feriados.map(f => [f.dia, f.fecha ? f.nome : null]))});
 const titulo = s => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a, c) => a + c.toUpperCase());
 function doAno(ano) {
   if (!cache.has(ano)) {
@@ -50,7 +61,7 @@ function doAno(ano) {
 // ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês)
 function estado() {
   const [a, y, m] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) ? a : 'mes';
-  const ano = Math.min(+hoje.slice(0, 4) + (aba === 'metas' ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
+  const ano = Math.min(+hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
   let mes = `${ano}-${String(Math.min(12, Math.max(1, +m || +hoje.slice(5, 7)))).padStart(2, '0')}`;
   if (mes > hoje.slice(0, 7)) mes = hoje.slice(0, 7);
   return {aba, ano, mes, mesN: +mes.slice(5), hoje};
@@ -64,16 +75,30 @@ const totais = v => { const s = C.VENDEDOR_SEPARADO;
   return s ? [[`Total com ${s}`, [...v.values()]], [`Total sem ${s}`, [...v].filter(([c]) => !separado(c)).map(x => x[1])]] : [['Total', [...v.values()]]]; };
 const ordenar = l => new Map(l.sort((a, b) => b[1].ordem - a[1].ordem));
 
+/** Primeiro os vendedores com venda nos últimos 12 meses ou com meta no ano. */
+async function vendedoresDoAno(ano, hoje) {
+  const y = +hoje.slice(0, 4), desde = R.somaDias(hoje, -365), vendas = [...(await doAno(y - 1))[0], ...(await doAno(y))[0]];
+  const ativos = new Set(vendas.filter(x => x.dia >= desde && x.qtd > 0 && x.ven !== '').map(x => x.ven));
+  for (const m in base.metas) if (m.startsWith(ano + '-')) Object.keys(base.metas[m]).forEach(c => ativos.add(c));
+  const lista = [...new Set([...ativos, ...base.nomes.keys()])].map(c => [c, nome(c)]).sort((a, b) => ativos.has(b[0]) - ativos.has(a[0]) || a[1].localeCompare(b[1], 'pt-BR'));
+  return {ativos, lista};
+}
+/** Os automáticos do ano (nacionais e config.js) e os cadastrados, em ordem de data. */
+function feriadosDoAno(ano) {
+  const fixos = R.feriados(ano, C.SEM_EXPEDIENTE), l = [];
+  for (const f of base.folgas.feriados) { const data = f.dia.length === 5 ? `${ano}-${f.dia}` : f.dia;
+    if (f.fecha && data.startsWith(ano + '-') && !fixos[data]) l.push({data, nome: f.nome, fecha: true, chave: f.dia}); }
+  const valem = R.feriados(ano, extras());
+  for (const data in fixos) l.push({data, nome: fixos[data], fecha: data in valem});
+  return l.sort((a, b) => a.data.localeCompare(b.data));
+}
+const feriasDoAno = ano => base.folgas.ferias.filter(f => f.de <= `${ano}-12-31` && f.ate >= `${ano}-01-01`)
+  .map(f => ({...f, nome: nome(f.ven), uteis: R.diasUteis(f.de, f.ate, extras())}));
+
 async function montar(e, avisos) {
   const {aba, ano, mes, hoje} = e;
-  if (aba === 'metas') {
-    // Aparecem primeiro os vendedores com venda nos últimos 12 meses ou com meta no ano.
-    const y = +hoje.slice(0, 4), desde = R.somaDias(hoje, -365), vendas = [...(await doAno(y - 1))[0], ...(await doAno(y))[0]];
-    const ativos = new Set(vendas.filter(x => x.dia >= desde && x.qtd > 0 && x.ven !== '').map(x => x.ven));
-    for (const m in base.metas) if (m.startsWith(ano + '-')) Object.keys(base.metas[m]).forEach(c => ativos.add(c));
-    const lista = [...new Set([...ativos, ...base.nomes.keys()])].map(c => [c, nome(c)]).sort((a, b) => ativos.has(b[0]) - ativos.has(a[0]) || a[1].localeCompare(b[1], 'pt-BR'));
-    return T.telaMetas({ano, metas: base.metas, ativos, lista});
-  }
+  if (aba === 'metas') return T.telaMetas({ano, metas: base.metas, ...await vendedoresDoAno(ano, hoje)});
+  if (aba === 'folgas') return T.telaFolgas({ano, falta: base.folgas.falta, sql: SQL_FOLGAS, feriados: feriadosDoAno(ano), ferias: feriasDoAno(ano), ...await vendedoresDoAno(ano, hoje)});
   const [vendas, orcs, todosAbertos] = await doAno(ano);
   if (C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
   const v = new Map(), pegar = (c, novo) => { if (!v.has(c)) v.set(c, novo()); return v.get(c); };
@@ -83,7 +108,7 @@ async function montar(e, avisos) {
     const l = [...v].filter(([, x]) => R.soma(x.qtd) > 0);
     return l.length ? T.telaAno({v: ordenar(l), ano, hoje, nome, totais}) : null;
   }
-  const cal = R.calendario(mes, hoje, C.SEM_EXPEDIENTE), linha = c => pegar(c, R.vazio);
+  const cal = R.calendario(mes, hoje, extras()), linha = c => pegar(c, R.vazio);
   for (const r of vendas) if (r.dia.startsWith(mes)) { const x = linha(r.ven), valor = +r.valor;
     x.dias[r.dia] = {valor, qtd: r.qtd}; x.valor += valor; x.qtd += r.qtd; if (r.dia < hoje) x.ateOntem += valor; }
   const metas = base.metas[mes];
@@ -91,10 +116,12 @@ async function montar(e, avisos) {
   else avisos.push(`Não há metas cadastradas para ${T.MESES[e.mesN - 1]} de ${ano}. Digite-as na aba Metas.`);
   for (const o of orcs) if (o.mes === mes) Object.assign(linha(o.ven), {emit: o.emitidos, pend: o.pendentes, pendValor: +o.valor_pendente});
   const abertos = todosAbertos.filter(a => a.data.startsWith(mes)).sort((a, b) => b.valor - a.valor);
+  for (const [c, x] of v) x.cal = R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje);
+  const ferias = base.folgas.ferias.filter(f => f.de <= cal.fim && f.ate >= mes + '-01');
   const l = [...v].filter(([, x]) => x.qtd > 0), fora = [...v].filter(([, x]) => !x.qtd && (x.meta || x.pend || x.valor));
   l.forEach(([, x]) => { x.ordem = x.valor; });
   if (!l.length) return null;
-  return {mes: T.telaMes, semana: T.telaSemana, dia: T.telaDia}[aba]({v: ordenar(l), fora, abertos, cal, mes, hoje, nome, totais});
+  return {mes: T.telaMes, semana: T.telaSemana, dia: T.telaDia}[aba]({v: ordenar(l), fora, ferias, abertos, cal, mes, hoje, nome, totais});
 }
 
 async function mostrar() {
@@ -105,20 +132,24 @@ async function mostrar() {
     const tela = await montar(e, avisos);
     if (n !== pedido) return; // outra aba foi aberta enquanto esta carregava
     if (Date.now() - Date.parse(base.carga.gravada_em) > 36 * 36e5) avisos.unshift('Os dados estão há mais de um dia sem atualizar. No GitHub, abra Actions > Atualizar painel e veja o último resultado.');
-    const anos = []; for (let a = +hoje.slice(0, 4) + (aba === 'metas' ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
-    const semMes = aba === 'ano' || aba === 'metas', em = base.carga.origem_em;
-    raiz.innerHTML = `<header><img src="logo.png" alt="Alpha Odonto"><div><h1>Painel de resultados</h1><p>${semMes ? ano : `${T.MESES[mesN - 1]} de ${ano}`} · dados do ERP de ${em ? `${T.dm(em)}/${em.slice(0, 4)} ${em.slice(11, 16)}` : 'data desconhecida'}</p></div>
+    const anos = []; for (let a = +hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
+    const semMes = aba === 'ano' || FUTURO.includes(aba), em = base.carga.origem_em;
+    raiz.innerHTML = `<header><img src="logo.png" alt="Alpha Odonto"><div><h1>Controladoria Comercial</h1><p>${semMes ? ano : `${T.MESES[mesN - 1]} de ${ano}`} · dados do ERP de ${em ? `${T.dm(em)}/${em.slice(0, 4)} ${em.slice(11, 16)}` : 'data desconhecida'}</p></div>
 <form class="filtro"><label>Ano<select id="ano">${anos.map(a => `<option${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
 ${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}</form>
 <button id="tema" type="button"></button><button id="sair" type="button">Sair</button></header>
 <nav aria-label="Visões">${Object.entries(ABAS).map(([k, t]) => `<a href="${endereco(k, ano, mesN)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
 <main>${avisos.map(a => `<p class="alerta"><b>Atenção:</b> ${h(a)}</p>`).join('')}${tela ? tela.html : '<section class="card"><h2>Nenhuma venda no período</h2><p>Escolha outro mês ou ano.</p></section>'}</main>`;
     ligar(e);
+    if (recado && $('#aviso')) avisar(recado, true);
+    recado = '';
     desenhar(tela?.graf ?? {});
   } catch (erro) {
     if (n === pedido) falhar(erro);
   }
 }
+
+const avisar = (t, ok) => { const p = $('#aviso'); p.hidden = false; p.className = ok ? 'ok' : 'alerta'; p.textContent = t; p.scrollIntoView({block: 'nearest'}); };
 
 function ligar({aba, ano, mesN}) {
   const tema = $('#tema'), doc = document.documentElement, rot = () => { tema.textContent = doc.dataset.theme === 'dark' ? 'Modo claro' : 'Modo escuro'; };
@@ -128,8 +159,9 @@ function ligar({aba, ano, mesN}) {
   const ir = () => { location.hash = endereco(aba, $('#ano').value, $('#mes')?.value ?? mesN); };
   $('#ano').onchange = ir; if ($('#mes')) $('#mes').onchange = ir;
   $('.filtro').onsubmit = ev => ev.preventDefault();
+  if (aba === 'folgas') ligarFolgas(ano);
   if (aba !== 'metas') return;
-  const f = $('#metas'), aviso = (t, ok) => { const p = $('#aviso'); p.hidden = false; p.className = ok ? 'ok' : 'alerta'; p.textContent = t; p.scrollIntoView({block: 'nearest'}); };
+  const f = $('#metas'), aviso = avisar;
   if ($('#todos')) $('#todos').onclick = ev => { raiz.querySelectorAll('.inativo').forEach(l => { l.hidden = false; }); ev.target.remove(); };
   f.onsubmit = async ev => {
     ev.preventDefault();
@@ -147,17 +179,50 @@ function ligar({aba, ano, mesN}) {
   };
 }
 
+function ligarFolgas(ano) {
+  const feriados = feriadosDoAno(ano), ferias = feriasDoAno(ano), dia = d => `${T.dm(d)}/${d.slice(0, 4)}`, tab = t => sb.from('painel_' + t);
+  // Cada botão grava na hora. Depois lê de novo e redesenha a aba.
+  const gravar = async (alvo, acao, ok) => {
+    alvo.disabled = true;
+    const {error} = await acao;
+    if (error) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !alvo.checked;
+      avisar(error.code === '23505' ? 'Isso já está cadastrado.' : 'Não foi possível salvar. Confira a internet e tente de novo.'); return; }
+    try { base.folgas = await lerFolgas(); } catch (e) { falhar(e); return; }
+    recado = ok; mostrar();
+  };
+  $('#ferias').onsubmit = ev => { ev.preventDefault();
+    const c = ev.target.elements, x = {ven: c.ven.value, de: c.de.value, ate: c.ate.value};
+    if (x.ate < x.de) return avisar('A data final das férias é anterior à inicial.');
+    if ((Date.parse(x.ate) - Date.parse(x.de)) / 864e5 > 366) return avisar('O período passa de um ano. Confira as datas.');
+    const j = base.folgas.ferias.find(f => f.ven === x.ven && f.de <= x.ate && f.ate >= x.de);
+    if (j) return avisar(`${nome(x.ven)} já tem férias de ${dia(j.de)} a ${dia(j.ate)}. Remova esse período antes de cadastrar outro que coincida.`);
+    gravar(ev.submitter, tab('ferias').insert(x), `Férias de ${nome(x.ven)} salvas: ${dia(x.de)} a ${dia(x.ate)}.`); };
+  $('#feriado').onsubmit = ev => { ev.preventDefault();
+    const c = ev.target.elements, d = c.data.value, n = c.nome.value.trim(), chave = c.repete.value ? d.slice(5) : d;
+    if (!n) return avisar('Digite o nome do feriado.');
+    const j = feriadosDoAno(+d.slice(0, 4)).find(f => f.data === d);
+    if (j) return avisar(`${dia(d)} já está na lista: ${j.nome}.`);
+    gravar(ev.submitter, tab('feriados').insert({dia: chave, nome: n, fecha: true}), `${n} salvo em ${c.repete.value ? T.dm(d) + ', todo ano' : dia(d)}.`); };
+  raiz.querySelectorAll('[data-ferias]').forEach(b => { const f = ferias[b.dataset.ferias];
+    b.onclick = () => gravar(b, tab('ferias').delete().eq('ven', f.ven).eq('de', f.de), `Férias de ${f.nome} removidas.`); });
+  raiz.querySelectorAll('[data-feriado]').forEach(b => { const f = feriados[b.dataset.feriado];
+    b.onclick = () => gravar(b, tab('feriados').delete().eq('dia', f.chave), `${f.nome} removido.`); });
+  raiz.querySelectorAll('[data-dia]').forEach(b => { const f = feriados[b.dataset.dia];
+    b.onchange = () => gravar(b, b.checked ? tab('feriados').delete().eq('dia', f.data) : tab('feriados').upsert({dia: f.data, nome: f.nome, fecha: false}),
+      `${dia(f.data)}, ${f.nome}: ${b.checked ? 'fechado' : 'dia de trabalho'}.`); });
+}
+
 function falhar(erro) {
   console.error(erro?.code ?? erro?.name ?? 'erro');
-  const t = erro instanceof Aviso ? erro.message : erro?.code === 'PGRST205' || erro?.code === '42P01' ? 'As tabelas do painel não existem no Supabase. Rode criar_tabelas.sql.' : 'Não foi possível carregar os dados. Confira a internet e tente de novo.';
-  raiz.innerHTML = `<main class="caixa"><img src="logo.png" alt="Alpha Odonto"><h1>Painel de resultados</h1><p role="alert">${h(t)}</p><div class="acoes"><button class="forte" id="denovo">Tentar de novo</button><button id="sair">Sair</button></div></main>`;
+  const t = erro instanceof Aviso ? erro.message : semTabela(erro) ? 'As tabelas do painel não existem no Supabase. Rode criar_tabelas.sql.' : 'Não foi possível carregar os dados. Confira a internet e tente de novo.';
+  raiz.innerHTML = `<main class="caixa"><img src="logo.png" alt="Alpha Odonto"><h1>Controladoria Comercial</h1><p role="alert">${h(t)}</p><div class="acoes"><button class="forte" id="denovo">Tentar de novo</button><button id="sair">Sair</button></div></main>`;
   $('#denovo').onclick = () => { base = null; mostrar(); };
   $('#sair').onclick = () => sb.auth.signOut({scope: 'local'});
 }
 
 function login() {
   pedido++; base = null; cache = new Map();
-  raiz.innerHTML = `<main class="caixa"><img src="logo.png" alt="Alpha Odonto"><h1>Painel de resultados</h1><form><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required autofocus>
+  raiz.innerHTML = `<main class="caixa"><img src="logo.png" alt="Alpha Odonto"><h1>Controladoria Comercial</h1><form><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required autofocus>
 <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><p role="alert" hidden></p><button class="forte">Entrar</button></form></main>`;
   $('form').onsubmit = async ev => {
     ev.preventDefault();
@@ -168,7 +233,7 @@ function login() {
 }
 
 if (!C.SUPABASE_URL || !C.SUPABASE_CHAVE) {
-  raiz.innerHTML = '<main class="caixa"><h1>Painel de resultados</h1><p>Falta preencher SUPABASE_URL e SUPABASE_CHAVE em docs/config.js.</p></main>';
+  raiz.innerHTML = '<main class="caixa"><h1>Controladoria Comercial</h1><p>Falta preencher SUPABASE_URL e SUPABASE_CHAVE em docs/config.js.</p></main>';
 } else {
   sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_CHAVE);
   let dentro = null;

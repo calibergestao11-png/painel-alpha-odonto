@@ -49,10 +49,10 @@ const desenhos = {
     el(s, 'path', {d: `M${ponto(ritmo / 100, 84)}L${ponto(ritmo / 100, 116)}`, stroke: 'var(--tx)', 'stroke-width': 3});
     el(s, 'text', {x: 130, y: 118, 'text-anchor': 'middle', class: 'g'}, pc(pct));
     el(s, 'text', {x: 30, y: 147, 'text-anchor': 'middle'}, '0%'); el(s, 'text', {x: 230, y: 147, 'text-anchor': 'middle'}, '100%');
-    mostrar(s, `${pc(pct)} da meta\n${pc(ritmo)} dos dias úteis decorridos`);
+    mostrar(s, `${pc(pct)} da meta\nRitmo esperado: ${pc(ritmo)}`);
   },
   porMeta(g) {
-    const L = D.porMeta, W = g.clientWidth, e = Math.min(150, W * .36), passo = 32, H = L.length * passo + 44, r = D.meta.ritmo;
+    const L = D.porMeta, W = g.clientWidth, e = Math.min(150, W * .36), passo = 32, H = L.length * passo + 44, r = D.meta.periodo;
     const max = Math.max(100, ...L.map(l => l.pct)), x = v => e + Math.max(0, v) / max * (W - e - 64), s = svg(g, W, H), fim = H - 22;
     const t = max > 400 ? 100 : max > 200 ? 50 : 25;
     for (let v = 0; v <= max; v += t) { el(s, 'line', {x1: x(v), x2: x(v), y1: 20, y2: fim, stroke: 'var(--grade)'});
@@ -60,9 +60,10 @@ const desenhos = {
     L.forEach((l, i) => { const y = 26 + i * passo, w = x(l.pct) - e;
       const n = el(s, 'text', {x: e - 10, y: y + 14, 'text-anchor': 'end', class: 'v'}, l.nome);
       for (let q = l.nome; n.getComputedTextLength() > e - 12 && q.length > 3;) { q = q.slice(0, -2); n.textContent = q.trimEnd() + '…'; }
-      if (w > 0) { const k = Math.min(4, w); el(s, 'path', {d: `M${e},${y}H${e + w - k}q${k},0 ${k},${k}V${y + 20 - k}q0,${k} ${-k},${k}H${e}Z`, fill: l.pct >= r ? 'var(--ok)' : 'var(--s4)'}); }
+      if (w > 0) { const k = Math.min(4, w); el(s, 'path', {d: `M${e},${y}H${e + w - k}q${k},0 ${k},${k}V${y + 20 - k}q0,${k} ${-k},${k}H${e}Z`, fill: l.pct >= l.ritmo ? 'var(--ok)' : 'var(--s4)'}); }
+      if (Math.abs(l.ritmo - r) > .05) el(s, 'path', {d: `M${x(l.ritmo)},${y - 4}V${y + 24}`, stroke: 'var(--tx)', 'stroke-width': 3});
       el(s, 'text', {x: e + Math.max(0, w) + 8, y: y + 14, class: 'v'}, pc(l.pct));
-      mostrar(el(s, 'rect', {x: 0, y: y - 6, width: W, height: passo, fill: 'transparent'}), `${l.nome}\n${pc(l.pct)} da meta\n${reais(l.valor)} de ${reais(l.meta)}`); });
+      mostrar(el(s, 'rect', {x: 0, y: y - 6, width: W, height: passo, fill: 'transparent'}), `${l.nome}\n${pc(l.pct)} da meta\n${reais(l.valor)} de ${reais(l.meta)}\nRitmo esperado: ${pc(l.ritmo)}`); });
     el(s, 'line', {x1: x(r), x2: x(r), y1: 18, y2: fim, stroke: 'var(--tx)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'pointer-events': 'none'});
     el(s, 'text', {x: x(r), y: 12, 'text-anchor': x(r) > W - 60 ? 'end' : 'middle'}, `${pc(r)} do período`);
   },

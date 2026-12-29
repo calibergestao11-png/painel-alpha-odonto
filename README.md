@@ -1,4 +1,4 @@
-# Painel de resultados da Alpha Odonto
+# Controladoria Comercial da Alpha Odonto
 
 Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dados e o login ficam no Supabase.
 
@@ -15,7 +15,8 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 1. Em **SQL Editor**, cole o conteúdo de [`supabase/criar_tabelas.sql`](supabase/criar_tabelas.sql) e clique em **Run**.
 2. Em **Authentication > Users > Add user**, crie o usuário com e-mail e senha e marque **Auto Confirm User**.
 3. No **SQL Editor**, rode [`supabase/liberar_acesso.sql`](supabase/liberar_acesso.sql) com esse e-mail. Só quem for liberado aqui vê os dados.
-4. Em **Settings > API Keys**, copie a chave **publishable** e a chave **secret**.
+4. Ainda no **SQL Editor**, rode [`supabase/feriados_ferias.sql`](supabase/feriados_ferias.sql), que cria o cadastro da aba **Feriados e férias**.
+5. Em **Settings > API Keys**, copie a chave **publishable** e a chave **secret**.
 
 ### 2. Hostinger (só se a atualização falhar com o código 1045 ou 2003)
 1. Em **Bancos de dados > MySQL remoto**, escolha o banco, marque **Qualquer host** e clique em **Criar**. É necessário porque o endereço do GitHub muda a cada execução.
@@ -44,10 +45,11 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 - Orçamentos: movimento 2.1.03. Em aberto: STATUSPEDIDO D, feitos no mês escolhido.
 - Conversão: pedidos ÷ (pedidos + orçamentos em aberto do mês).
 - Só aparecem vendedores com venda no período, e os totais somam só eles.
-- Dias úteis: segunda a sexta, sem feriados nacionais, 24/12 e 31/12.
+- Dias úteis: segunda a sexta, sem feriados nacionais, 24/12, 31/12 e os dias cadastrados na aba **Feriados e férias**. Ali também se marca o feriado em que a empresa trabalha.
+- Férias: os dias não contam como úteis para o vendedor no ritmo, na meta diária e na projeção. A meta do mês não muda. Nos totais, ritmo e projeção somam os de cada vendedor.
 - Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
 
-Tipos de movimento e status ficam no começo de `sincronizar/sincronizar.py`. Dias sem expediente e o vendedor com total separado ficam em `docs/config.js`.
+Tipos de movimento e status ficam no começo de `sincronizar/sincronizar.py`. O vendedor com total separado fica em `docs/config.js`.
 
 ## Se parar de atualizar
 

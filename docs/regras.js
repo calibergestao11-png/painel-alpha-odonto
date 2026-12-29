@@ -17,10 +17,22 @@ export function feriados(ano, extras) {
   const l = (32 + 2 * (b % 4) + 2 * i(c / 4) - h - c % 4) % 7;
   const n = h + l - 7 * i((a + 11 * h + 22 * l) / 451) + 114;
   f[somaDias(`${ano}-${p2(i(n / 31))}-${p2(n % 31 + 1)}`, -2)] = 'Sexta-feira Santa';
-  for (const [d, nome] of Object.entries(extras)) {
-    if (d.length === 5) f[`${ano}-${d}`] = nome; else if (d.startsWith(ano + '-')) f[d] = nome;
+  // Os de um ano só ('ano-mês-dia') valem sobre os de todo ano. Nome nulo: a empresa trabalha nesse dia.
+  for (const [d, nome] of Object.entries(extras).sort((x, y) => x[0].length - y[0].length)) {
+    const dia = d.length === 5 ? `${ano}-${d}` : d;
+    if (!dia.startsWith(ano + '-')) continue;
+    if (nome === null) delete f[dia]; else f[dia] = nome;
   }
   return f;
+}
+/** Dias úteis entre duas datas, inclusive. */
+export function diasUteis(de, ate, extras) {
+  let n = 0, ano = 0, f;
+  for (let d = de; d <= ate; d = somaDias(d, 1)) {
+    if (+d.slice(0, 4) !== ano) f = feriados(ano = +d.slice(0, 4), extras);
+    if (semana(d) < 6 && !f[d]) n++;
+  }
+  return n;
 }
 
 /** Calendário do mês (AAAA-MM). Hoje conta como dia restante. */
@@ -39,14 +51,28 @@ export function calendario(mes, hoje, extras) {
     if (s === 7 && sem.uteis) { c.semanas.push(sem); sem = null; }
   }
   if (sem) { if (sem.uteis || !c.semanas.length) c.semanas.push(sem); else c.semanas.at(-1).ate = sem.ate; }
-  // Dias úteis acumulados até o fim de cada semana, ou até hoje na semana em andamento.
+  // A meta acumulada vai até o fim de cada semana, ou até hoje na semana em andamento.
   for (const s of c.semanas) {
     s.futura = s.de > hoje; s.atual = s.de <= hoje && hoje < s.ate;
-    s.acum = uteisAte(c, s.atual ? hoje : s.ate);
+    s.limite = s.atual ? hoje : s.ate;
   }
   return c;
 }
 export const uteisAte = (cal, dia) => Object.entries(cal.dias).filter(([d, u]) => u && d <= dia).length;
+
+/** Calendário de um vendedor: os dias de férias ([{de, ate}]) deixam de ser úteis para ele. */
+export function comFerias(cal, ferias, hoje) {
+  const dias = {...cal.dias};
+  for (const d in dias) if (ferias.some(f => f.de <= d && d <= f.ate)) dias[d] = false;
+  const uteis = Object.keys(dias).filter(d => dias[d]);
+  return {dias, uteis: uteis.length, passados: uteis.filter(d => d < hoje).length};
+}
+
+/** Meta das linhas até o dia, cada vendedor pelos seus dias úteis. Nula se ninguém tem meta. */
+export function metaAte(linhas, dia) {
+  const l = linhas.filter(x => x.meta && x.cal.uteis);
+  return l.length ? soma(l.map(x => x.meta * uteisAte(x.cal, dia) / x.cal.uteis)) : null;
+}
 
 export const vazio = () => ({meta: null, valor: 0, ateOntem: 0, qtd: 0, emit: 0, pend: 0, pendValor: 0, dias: {}});
 
@@ -57,9 +83,10 @@ export function somar(linhas) {
   return t;
 }
 
-/** Indicadores de um vendedor ou de um total. */
-export function indicadores(x, cal) {
+/** Indicadores de um vendedor, pelo calendário dele. */
+export function indicadores(x, cal = x.cal) {
   const u = cal.uteis, p = cal.passados, m = x.meta, base = x.qtd + x.pend, r = {...x};
+  r.ritmo = u ? 100 * p / u : 0;
   r.pct = m ? 100 * x.valor / m : null;
   r.deveria = m && u ? m * p / u : null;
   r.gap = r.deveria === null ? null : x.valor - r.deveria;
@@ -72,15 +99,22 @@ export function indicadores(x, cal) {
   return r;
 }
 
+/** Indicadores de um total: ritmo e projeção somam os de cada vendedor, para respeitar as férias. */
+export function indicadoresTotal(linhas, cal) {
+  const r = indicadores(somar(linhas), cal), cada = linhas.map(x => indicadores(x)), com = cada.filter(x => x.deveria !== null);
+  if (com.length) { r.deveria = soma(com.map(x => x.deveria)); r.gap = r.valor - r.deveria; r.ritmo = 100 * r.deveria / r.meta; }
+  if (cal.passados) r.projecao = soma(cada.map(x => x.projecao ?? x.valor));
+  return r;
+}
+
 /** Realizado por semana e acumulado, com a meta acumulada pelos dias úteis. */
-export function semanasAcumuladas(linhas, sem, cal) {
-  const meta = somar(linhas).meta;
+export function semanasAcumuladas(linhas, sem) {
   let acum = 0;
   return sem.map(s => {
     let na = 0;
     for (const l of linhas) for (const d in l.dias) if (d >= s.de && d <= s.ate) na += l.dias[d].valor;
     acum += na;
-    const m = meta && cal.uteis ? meta * s.acum / cal.uteis : null;
+    const m = metaAte(linhas, s.limite);
     return {na, acum, meta: m, pct: m ? 100 * acum / m : null, gap: m === null ? null : acum - m};
   });
 }
