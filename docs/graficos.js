@@ -77,6 +77,17 @@ const desenhos = {
       const l = document.createElement('p'); l.textContent = `Linha tracejada: ${ref.nome.toLowerCase()}, ${reais(ref.v)}.`; g.append(l); }
     valores.forEach((v, i) => a.alvo(i, nomes[i] + '\n' + reais(v) + (ref ? `\n${ref.nome}: ${reais(ref.v)}` : '')));
   },
+  metaMes(g) {
+    const {meses, n, parcial} = D.metaMes, leg = document.createElement('div'); leg.className = 'leg';
+    leg.innerHTML = '<span><i style="background:var(--s1)"></i>Realizado</span><span><i class="traco"></i>Meta do mês</span>'; g.append(leg);
+    const L = meses.slice(0, n), a = eixo(g, 12, Math.min(...L.map(x => x.valor)), Math.max(...L.map(x => Math.max(x.valor, x.meta ?? 0)))), w = Math.min(28, a.banda * .7);
+    M.forEach((m, i) => { a.rot(i, a.banda > 34 ? m + (i === parcial ? '*' : '') : m[0]); if (i >= n) return; const x = L[i];
+      if (x.valor) el(a.s, 'path', {d: coluna(a.x(i) - w / 2, w, a.y(0), a.y(x.valor)), fill: 'var(--s1)', opacity: i === parcial ? .55 : 1});
+      if (x.meta) { const k = w / 2 + Math.min(8, a.banda * .12), d = `M${a.x(i) - k},${a.y(x.meta)}h${2 * k}`;
+        el(a.s, 'path', {d, stroke: 'var(--sup)', 'stroke-width': 7}); el(a.s, 'path', {d, stroke: 'var(--tx)', 'stroke-width': 3});
+        if (a.banda > 50) el(a.s, 'text', {x: a.x(i), y: a.y(Math.max(x.meta, x.valor)) - 8, 'text-anchor': 'middle', class: 'v'}, pc(x.pct)); }
+      a.alvo(i, `${m}\nRealizado: ${reais(x.valor)}\n` + (x.meta ? `Meta: ${reais(x.meta)}\nAtingido: ${pc(x.pct)}` : 'Sem meta digitada')); });
+  },
   pilha(g) {
     const {series, parcial, n} = D.pilha, leg = document.createElement('div'); leg.className = 'leg'; g.append(leg);
     const cor = i => series[i].nome === 'Outros' ? 'var(--eixo)' : `var(--s${i + 1})`;

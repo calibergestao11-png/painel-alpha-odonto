@@ -112,6 +112,14 @@ export function indicadoresTotal(linhas, cal) {
   return r;
 }
 
+/** Meta x realizado em cada mês. Linhas da visão anual: {valor, qtd, meta, deveria}, listas de 12. Sem meta no mês, só o realizado. */
+export function metaPorMes(linhas) {
+  const s = (k, i) => soma(linhas.map(x => x[k][i])), quadro = (meta, valor, deveria) => ({meta, valor, deveria, pct: 100 * valor / meta, gap: valor - deveria});
+  const meses = Array.from({length: 12}, (_, i) => s('meta', i) ? quadro(s('meta', i), s('valor', i), s('deveria', i)) : {meta: null, valor: s('valor', i), deveria: null, pct: null, gap: null});
+  const com = meses.filter(x => x.meta), t = k => soma(com.map(x => x[k]));
+  return {meses, com: com.length, total: com.length ? quadro(t('meta'), t('valor'), t('deveria')) : null};
+}
+
 /** Realizado por semana e acumulado. A meta vai até o fim de cada semana, mesmo na que está em andamento: a última fecha na meta do mês. */
 export function semanasAcumuladas(linhas, sem) {
   let acum = 0;

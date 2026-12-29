@@ -105,8 +105,15 @@ async function montar(e, avisos) {
   if (C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
   const v = new Map(), pegar = (c, novo) => { if (!v.has(c)) v.set(c, novo()); return v.get(c); };
   if (aba === 'ano') {
-    for (const r of vendas) { const x = pegar(r.ven, () => ({valor: Array(12).fill(0), qtd: Array(12).fill(0), ordem: 0})), i = +r.dia.slice(5, 7) - 1;
+    for (const r of vendas) { const x = pegar(r.ven, () => ({valor: Array(12).fill(0), qtd: Array(12).fill(0), meta: Array(12).fill(0), deveria: Array(12).fill(0), ordem: 0})), i = +r.dia.slice(5, 7) - 1;
       x.valor[i] += +r.valor; x.qtd[i] += r.qtd; x.ordem += +r.valor; }
+    // Metas de quem vendeu em cada mês, como na Visão mês. No mês em andamento, o esperado vai até ontem.
+    for (let i = 0; i < 12; i++) { const m = `${ano}-${String(i + 1).padStart(2, '0')}`, metas = base.metas[m];
+      if (!metas || m > hoje.slice(0, 7)) continue;
+      const cal = R.calendario(m, hoje, extras());
+      for (const c in metas) { const x = v.get(c); if (!x?.qtd[i]) continue;
+        x.meta[i] = metas[c];
+        x.deveria[i] = R.indicadores({...R.vazio(), meta: metas[c]}, R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)).deveria ?? metas[c]; } }
     const l = [...v].filter(([, x]) => R.soma(x.qtd) > 0);
     return l.length ? T.telaAno({v: ordenar(l), ano, hoje, nome, totais}) : null;
   }

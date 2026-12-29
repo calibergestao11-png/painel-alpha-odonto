@@ -61,7 +61,7 @@ ${[...[...v].map(([c, x]) => [nome(c), [x], '']), ...tot.map(([n, l]) => [n, l, 
   return {html, graf: {colunas: {rotulos: sem.map((_, i) => 'S' + (i + 1)), nomes: sem.map(rot), valores: calc([...v.values()]).map(x => x.na), parcial: sem.at(-1).atual ? sem.length - 1 : -1}}};
 }
 
-/** Aqui cada linha de v é {valor: [12], qtd: [12]}. */
+/** Aqui cada linha de v é {valor, qtd, meta, deveria}, listas de 12. */
 export function telaAno({v, ano, hoje, nome, totais}) {
   const corrente = +hoje.slice(0, 4) === ano ? +hoje.slice(5, 7) - 1 : -1, ultimo = corrente >= 0 ? corrente : 11; // corrente: mês parcial
   const porMes = (l, k) => M.map((_, i) => R.soma(l.map(x => x[k][i]))), div = (a, b) => b ? a / b : null;
@@ -78,17 +78,24 @@ export function telaAno({v, ano, hoje, nome, totais}) {
   const series = graf.map(c => ({nome: nome(c), v: v.get(c).valor}));
   if (resto.length) series.push({nome: 'Outros', v: porMes(resto.map(c => v.get(c)), 'valor')});
   const linha = (n, vals, f, t, k) => tr([h(n), ...vals.map((x, i) => i > ultimo ? '–' : f(x)), `<b>${f(t)}</b>`], k), rs = x => reais(x), nm = x => num(x);
+  const quadros = totais(v).map(([n, l]) => [n, R.metaPorMes(l)]), geral = quadros[0][1];
+  const lm = (n, x, k) => tr([n, reais(x.meta), reais(x.valor), selo(x.pct), reais(x.deveria), gap(x.gap)], k);
+  const metas = `<section class="card"><h2>Meta total x realizado por mês em ${ano}</h2><p>${geral.com ? `A meta soma os vendedores com venda no mês. “Deveria estar” é a meta pelos dias úteis já passados: com 50% dos dias, 50% da meta. Em mês fechado, é a meta inteira.${geral.com < ultimo + 1 ? ' Mês sem meta digitada aparece sem comparação e fica fora do total.' : ''}` : `Ainda não há metas de ${ano}. Digite-as na aba Metas para comparar.`}</p>
+${geral.com ? `<div class="graf" data-g="metaMes"></div>` : ''}</section>
+${geral.com ? `<section class="grade">${quadros.map(([n, q]) => `<div class="card"><h2>${h(n)}</h2>${tabela(['Mês', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo'],
+    [...q.meses.slice(0, ultimo + 1).map((x, i) => lm(MESES[i] + (i === corrente ? '*' : ''), x)), ...(q.total ? [lm(q.com > 1 ? `Total (${q.com} meses com meta)` : 'Total (1 mês com meta)', q.total, 'total')] : [])], 'denso')}</div>`).join('')}</section>` : ''}`;
   const html = `${cartoes(cards)}
 <section class="card"><h2>Faturamento mensal por vendedor em ${ano}</h2>${corrente >= 0 ? `<p>* Mês em andamento, até ${dm(hoje)}.</p>` : ''}
 ${tabela(['Vendedor', ...M.map((n, i) => n + (i === corrente ? '*' : '')), 'Total ' + ano], [...[...v].map(([c, x]) => linha(nome(c), x.valor, rs, R.soma(x.valor))), ...totais(v).flatMap(([n, l]) => {
     const a = porMes(l, 'valor'), q = porMes(l, 'qtd');
     return [linha(n, a, rs, R.soma(a), 'total'), linha('Pedidos', q, nm, R.soma(q), 'sub'), linha('Ticket médio', a.map((x, i) => div(x, q[i])), rs, div(R.soma(a), R.soma(q)), 'sub')];
   })], 'denso')}</section>
+${metas}
 <section class="grade"><div class="card larga"><h2>Composição do faturamento por mês</h2><p>Em R$ mil no topo das barras${corrente >= 0 ? '. * mês em andamento' : ''}</p><div class="graf" data-g="pilha"></div></div>
 <div class="card"><h2>Ticket médio por mês</h2><div class="graf" data-g="ticket"></div></div>
 <div class="card"><h2>Participação no ano</h2>${tabela(['Vendedor', 'Faturamento', 'Participação', 'Pedidos', 'Ticket'], [...[...v].map(([c, x]) => [nome(c), [x], '']), ...totais(v).map(([n, l]) => [n, l, 'total'])].map(([n, l, k]) => {
     const a = R.soma(porMes(l, 'valor')), q = R.soma(porMes(l, 'qtd')); return tr([h(n), reais(a), pc(total ? 100 * a / total : null), num(q), reais(div(a, q))], k); }))}</div></section>`;
-  return {html, graf: {pilha: {series, parcial: corrente, n: ultimo + 1}, ticket: {v: val.map((x, i) => i <= ultimo ? div(x, qtd[i]) : null), parcial: corrente}}};
+  return {html, graf: {metaMes: {meses: geral.meses, n: ultimo + 1, parcial: corrente}, pilha: {series, parcial: corrente, n: ultimo + 1}, ticket: {v: val.map((x, i) => i <= ultimo ? div(x, qtd[i]) : null), parcial: corrente}}};
 }
 
 export function telaDia({v, cal, uteisMes, hoje, nome, totais}) {
