@@ -17,7 +17,7 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 3. No **SQL Editor**, rode [`supabase/liberar_acesso.sql`](supabase/liberar_acesso.sql) com esse e-mail. Só quem for liberado aqui vê os dados.
 4. Em **Settings > API Keys**, copie a chave **publishable** e a chave **secret**.
 
-### 2. Hostinger
+### 2. Hostinger (só se a atualização falhar com o código 1045 ou 2003)
 1. Em **Bancos de dados > MySQL remoto**, escolha o banco, marque **Qualquer host** e clique em **Criar**. É necessário porque o endereço do GitHub muda a cada execução.
 2. Como o banco passa a aceitar conexão de qualquer endereço, use uma senha longa e exclusiva. Se trocar a senha, atualize também os programas que já usam esse usuário.
 
