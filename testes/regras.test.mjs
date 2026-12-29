@@ -7,8 +7,8 @@ const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
 test('calendário de dezembro de 2026', () => {
   assert.deepEqual([cal.uteis, cal.passados, cal.feriados.length], [20, 18, 3]);
-  assert.deepEqual(cal.semanas.map(s => [s.de, s.ate, s.uteis, uteisAte(cal, s.limite)]), [['2026-12-01', '2026-12-06', 4, 4], ['2026-12-07', '2026-12-13', 5, 9],
-    ['2026-12-14', '2026-12-20', 5, 14], ['2026-12-21', '2026-12-27', 3, 17], ['2026-12-28', '2026-12-31', 3, 19]]);
+  assert.deepEqual(cal.semanas.map(s => [s.de, s.ate, s.uteis, uteisAte(cal, s.ate)]), [['2026-12-01', '2026-12-06', 4, 4], ['2026-12-07', '2026-12-13', 5, 9],
+    ['2026-12-14', '2026-12-20', 5, 14], ['2026-12-21', '2026-12-27', 3, 17], ['2026-12-28', '2026-12-31', 3, 20]]);
 });
 test('semana sem dia útil junta com a seguinte', () => {
   assert.deepEqual(calendario('2026-08', '2026-12-29', {}).semanas.map(s => s.de), ['2026-08-01', '2026-08-10', '2026-08-17', '2026-08-24', '2026-08-31']);
@@ -25,7 +25,7 @@ test('indicadores', () => {
 });
 test('semanas acumuladas', () => {
   const l = {...vazio(), cal, meta: 200000, dias: {'2026-12-01': {valor: 30000}, '2026-12-08': {valor: 15000}}}, r = semanasAcumuladas([l], cal.semanas);
-  perto(r[1].acum, 45000); perto(r[1].meta, 90000); perto(r[1].pct, 50); perto(r[4].meta, 190000);
+  perto(r[1].acum, 45000); perto(r[1].meta, 90000); perto(r[1].pct, 50); perto(r[4].meta, 200000);
 });
 test('valores digitados e nomes', () => {
   assert.deepEqual(['166.000,50', 'R$ 90.000', '140000', '', '0', 'abc', '1.5'].map(valorDigitado), [166000.5, 90000, 140000, null, null, NaN, NaN]);
@@ -42,7 +42,7 @@ test('férias', () => {
   const a = {...vazio(), cal: c, meta: 110000, valor: 45000, ateOntem: 45000, qtd: 9}, b = {...vazio(), cal, meta: 200000, valor: 90000, ateOntem: 90000, qtd: 9};
   const x = indicadores(a); perto(x.deveria, 90000); perto(x.media, 5000); perto(x.projecao, 55000); perto(x.necessaria, 32500);
   const t = indicadoresTotal([a, b], cal); perto(t.deveria, 270000); perto(t.projecao, 155000); perto(t.gap, -135000); perto(t.pct, 100 * 135 / 310);
-  const s = semanasAcumuladas([a], cal.semanas); assert.deepEqual([s[0].meta, s[1].meta, s[2].meta].map(Math.round), [0, 0, 50000]);
+  const s = semanasAcumuladas([a], cal.semanas); assert.deepEqual([s[0].meta, s[1].meta, s[2].meta, s[4].meta].map(Math.round), [0, 0, 50000, 110000]);
   // Sem férias, o total é igual ao calculado de uma vez.
   const u = indicadoresTotal([b, b], cal); perto(u.deveria, 360000); perto(u.projecao, 200000); perto(u.ritmo, 90);
 });

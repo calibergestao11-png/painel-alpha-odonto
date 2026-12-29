@@ -51,10 +51,8 @@ export function calendario(mes, hoje, extras) {
     if (s === 7 && sem.uteis) { c.semanas.push(sem); sem = null; }
   }
   if (sem) { if (sem.uteis || !c.semanas.length) c.semanas.push(sem); else c.semanas.at(-1).ate = sem.ate; }
-  // A meta acumulada vai até o fim de cada semana, ou até hoje na semana em andamento.
   for (const s of c.semanas) {
     s.futura = s.de > hoje; s.atual = s.de <= hoje && hoje < s.ate;
-    s.limite = s.atual ? hoje : s.ate;
   }
   return c;
 }
@@ -68,10 +66,10 @@ export function comFerias(cal, ferias, hoje) {
   return {dias, uteis: uteis.length, passados: uteis.filter(d => d < hoje).length};
 }
 
-/** Meta das linhas até o dia, cada vendedor pelos seus dias úteis. Nula se ninguém tem meta. */
+/** Meta das linhas até o dia, cada vendedor pelos seus dias úteis. Quem não tem dia útil no mês entra com a meta inteira. Nula se ninguém tem meta. */
 export function metaAte(linhas, dia) {
-  const l = linhas.filter(x => x.meta && x.cal.uteis);
-  return l.length ? soma(l.map(x => x.meta * uteisAte(x.cal, dia) / x.cal.uteis)) : null;
+  const l = linhas.filter(x => x.meta);
+  return l.length ? soma(l.map(x => x.meta * (x.cal.uteis ? uteisAte(x.cal, dia) / x.cal.uteis : 1))) : null;
 }
 
 export const vazio = () => ({meta: null, valor: 0, ateOntem: 0, qtd: 0, emit: 0, pend: 0, pendValor: 0, dias: {}});
@@ -107,14 +105,14 @@ export function indicadoresTotal(linhas, cal) {
   return r;
 }
 
-/** Realizado por semana e acumulado, com a meta acumulada pelos dias úteis. */
+/** Realizado por semana e acumulado. A meta vai até o fim de cada semana, mesmo na que está em andamento: a última fecha na meta do mês. */
 export function semanasAcumuladas(linhas, sem) {
   let acum = 0;
   return sem.map(s => {
     let na = 0;
     for (const l of linhas) for (const d in l.dias) if (d >= s.de && d <= s.ate) na += l.dias[d].valor;
     acum += na;
-    const m = metaAte(linhas, s.limite);
+    const m = metaAte(linhas, s.ate);
     return {na, acum, meta: m, pct: m ? 100 * acum / m : null, gap: m === null ? null : acum - m};
   });
 }
