@@ -1,1 +1,56 @@
-# painel-alpha-odonto
+# Painel de resultados da Alpha Odonto
+
+Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dados e o login ficam no Supabase.
+
+- `docs/`: a página
+- `sincronizar/`: lê o banco do ERP na Hostinger (só consulta) e grava os totais no Supabase
+- `.github/workflows/atualizar.yml`: roda a sincronização todo dia, às 7h17 e às 11h17 de Cuiabá
+- `supabase/`: tabelas e regras de acesso
+
+**Este repositório é público.** Senhas ficam só em *Settings > Secrets*. Não coloque aqui planilhas, dados de clientes nem a chave *secret* do Supabase.
+
+## Instalação
+
+### 1. Supabase
+1. Em **SQL Editor**, cole o conteúdo de [`supabase/criar_tabelas.sql`](supabase/criar_tabelas.sql) e clique em **Run**.
+2. Em **Authentication > Users > Add user**, crie o usuário com e-mail e senha e marque **Auto Confirm User**.
+3. No **SQL Editor**, rode [`supabase/liberar_acesso.sql`](supabase/liberar_acesso.sql) com esse e-mail. Só quem for liberado aqui vê os dados.
+4. Em **Settings > API Keys**, copie a chave **publishable** e a chave **secret**.
+
+### 2. Hostinger
+1. Em **Bancos de dados > MySQL remoto**, escolha o banco, marque **Qualquer host** e clique em **Criar**. É necessário porque o endereço do GitHub muda a cada execução.
+2. Como o banco passa a aceitar conexão de qualquer endereço, use uma senha longa e exclusiva. Se trocar a senha, atualize também os programas que já usam esse usuário.
+
+### 3. GitHub
+1. Em **Settings > Secrets and variables > Actions > New repository secret**, crie:
+
+| Nome | Valor |
+|---|---|
+| `MYSQL_HOST` | servidor do MySQL da Hostinger |
+| `MYSQL_BANCO` | nome do banco |
+| `MYSQL_USUARIO` | usuário do banco |
+| `MYSQL_SENHA` | senha do banco |
+| `SUPABASE_URL` | endereço do projeto, como `https://xxxx.supabase.co` |
+| `SUPABASE_SECRET_KEY` | a chave **secret** |
+
+2. Em `docs/config.js`, preencha `SUPABASE_URL` e `SUPABASE_CHAVE` com a chave **publishable**.
+3. Em **Actions > Atualizar painel**, clique em **Run workflow** e espere ficar verde.
+4. Em **Settings > Pages**, escolha **Deploy from a branch**, `main`, pasta `/docs`. O endereço aparece ali em cerca de um minuto.
+
+## Regras
+
+- Vendas: movimentos 2.2.01 e 2.2.04, sem notas com status C.
+- Realizado: bruto − desconto − despesa da nota, menos as devoluções (2.3.01 e 2.3.05).
+- Orçamentos: movimento 2.1.03. Em aberto: STATUSPEDIDO D, feitos no mês escolhido.
+- Conversão: pedidos ÷ (pedidos + orçamentos em aberto do mês).
+- Só aparecem vendedores com venda no período, e os totais somam só eles.
+- Dias úteis: segunda a sexta, sem feriados nacionais, 24/12 e 31/12.
+- Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
+
+Tipos de movimento e status ficam no começo de `sincronizar/sincronizar.py`. Dias sem expediente e o vendedor com total separado ficam em `docs/config.js`.
+
+## Se parar de atualizar
+
+O painel avisa quando os dados têm mais de 36 horas. Abra **Actions > Atualizar painel** para ver o motivo. O GitHub pode desligar o agendamento de repositórios públicos sem alterações há 60 dias; a rotina tenta evitar isso, mas, se acontecer, clique em **Enable workflow**.
+
+`docs/supabase.js` é a biblioteca [supabase-js](https://github.com/supabase/supabase-js) 2.121.0, licença MIT.

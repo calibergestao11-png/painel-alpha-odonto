@@ -1,0 +1,37 @@
+name: Atualizar painel
+on:
+  schedule:
+    # Horário UTC. 07:17 e 11:17 em Cuiabá, depois da atualização da Hostinger.
+    - cron: '17 11 * * *'
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency: atualizar
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install -r sincronizar/requirements.txt
+      - run: python sincronizar/sincronizar.py
+        env:
+          MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+          MYSQL_PORTA: ${{ secrets.MYSQL_PORTA }}
+          MYSQL_BANCO: ${{ secrets.MYSQL_BANCO }}
+          MYSQL_USUARIO: ${{ secrets.MYSQL_USUARIO }}
+          MYSQL_SENHA: ${{ secrets.MYSQL_SENHA }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      # O GitHub desliga agendamentos de repositório público parado há 60 dias.
+      - name: Manter o agendamento ligado
+        if: always()
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/atualizar.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
