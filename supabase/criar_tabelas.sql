@@ -22,8 +22,21 @@ create table if not exists public.painel_metas (
 -- Quem pode abrir o painel. Ter login no projeto não basta: é preciso estar aqui.
 create table if not exists public.painel_acessos (
   usuario uuid primary key references auth.users (id) on delete cascade);
+-- edita = false: login só de consulta (o do cliente). Não altera metas, feriados nem férias.
+alter table public.painel_acessos add column if not exists edita boolean not null default true;
+alter table public.painel_acessos alter column edita set default false;
+-- dia: 'MM-DD' vale todo ano; 'AAAA-MM-DD' vale só naquele ano.
+-- fecha = false: naquele dia a empresa trabalha, mesmo sendo feriado nacional.
+create table if not exists public.painel_feriados (
+  dia text primary key check (dia ~ '^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'),
+  nome text not null check (length(nome) between 1 and 60),
+  fecha boolean not null default true,
+  municipal boolean not null default false);
+create table if not exists public.painel_ferias (
+  ven text not null, de date not null, ate date not null,
+  primary key (ven, de), check (ate >= de and ate - de <= 366));
 
--- Só o próprio banco usa esta função, dentro das regras abaixo.
+-- Só o próprio banco usa estas funções, dentro das regras abaixo.
 create schema if not exists painel_interno;
 create or replace function painel_interno.liberado() returns boolean
 language sql stable security definer set search_path = '' as
@@ -31,6 +44,16 @@ $$ select exists (select 1 from public.painel_acessos where usuario = (select au
 grant usage on schema painel_interno to authenticated;
 revoke all on function painel_interno.liberado() from public;
 grant execute on function painel_interno.liberado() to authenticated;
+create or replace function painel_interno.edita() returns boolean
+language sql stable security definer set search_path = '' as
+$$ select exists (select 1 from public.painel_acessos where usuario = (select auth.uid()) and edita) $$;
+revoke all on function painel_interno.edita() from public;
+grant execute on function painel_interno.edita() to authenticated;
+-- A página pergunta aqui se mostra as abas de cadastro.
+create or replace function public.painel_edita() returns boolean
+language sql stable set search_path = '' as $$ select painel_interno.edita() $$;
+revoke all on function public.painel_edita() from public, anon;
+grant execute on function public.painel_edita() to authenticated;
 
 do $$
 declare t text;
@@ -47,12 +70,31 @@ begin
   end loop;
 end $$;
 
--- Metas de um ano, trocadas de uma vez. Só para quem tem acesso ao painel.
+-- Feriados e férias: quem tem acesso lê; só quem edita altera.
+do $$
+declare t text;
+begin
+  foreach t in array array['feriados','ferias'] loop
+    execute format('alter table public.painel_%s enable row level security', t);
+    execute format('revoke all on public.painel_%s from anon, authenticated', t);
+    execute format('drop policy if exists liberados on public.painel_%s', t);
+    execute format('drop policy if exists ler on public.painel_%s', t);
+    execute format('drop policy if exists editar on public.painel_%s', t);
+    execute format('create policy ler on public.painel_%s for select to authenticated
+                    using ((select painel_interno.liberado()))', t);
+    execute format('create policy editar on public.painel_%s for all to authenticated
+                    using ((select painel_interno.edita()))
+                    with check ((select painel_interno.edita()))', t);
+    execute format('grant select, insert, update, delete on public.painel_%s to authenticated', t);
+  end loop;
+end $$;
+
+-- Metas de um ano, trocadas de uma vez. Só para quem edita.
 -- metas: [{"mes":"2026-12","ven":"001","valor":166000}, ...]
 create or replace function public.painel_salvar_metas(ano integer, metas jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  if not painel_interno.liberado() then
+  if not painel_interno.edita() then
     raise exception 'sem acesso' using errcode = '42501';
   end if;
   if exists (select 1 from jsonb_to_recordset(metas) as m(mes text)
@@ -95,3 +137,4 @@ begin
 end $$;
 revoke all on function public.painel_gravar_carga(jsonb) from public, anon, authenticated;
 grant execute on function public.painel_gravar_carga(jsonb) to service_role;
+notify pgrst, 'reload schema';

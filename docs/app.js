@@ -6,7 +6,7 @@ import { desenhar } from './graficos.js';
 const raiz = document.getElementById('raiz'), {h} = T, $ = s => raiz.querySelector(s);
 const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas', folgas: 'Feriados e férias'};
 const FUTURO = ['metas', 'folgas']; // abas de cadastro: por ano, e vão até o ano que vem
-const SQL_FOLGAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/feriados_ferias.sql';
+const SQL_FOLGAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/criar_tabelas.sql';
 const cuiaba = (d, o) => d.toLocaleString('sv-SE', {timeZone: 'America/Cuiaba', ...o});
 const hojeAgora = () => cuiaba(new Date()).slice(0, 10);
 class Aviso extends Error {}
@@ -27,14 +27,21 @@ async function ler(tabela, ordem, filtro = q => q) {
   }
 }
 async function carregarBase() {
-  const [vendedores, carga, metas, folgas] = await Promise.all([ler('vendedores', ['cod']), ler('carga', ['unica']), ler('metas', ['mes', 'ven']), lerFolgas()]);
+  const [vendedores, carga, metas, folgas, edita] = await Promise.all([ler('vendedores', ['cod']), ler('carga', ['unica']), ler('metas', ['mes', 'ven']), lerFolgas(), podeEditar()]);
   if (!carga.length) {
     const {data} = await sb.auth.getUser();
     throw new Aviso(`O login funcionou, mas não há dados para mostrar. Ou ${data.user?.email ?? 'este usuário'} ainda não foi liberado (liberar_acesso.sql), ou a primeira atualização ainda não rodou no GitHub.`);
   }
-  const b = {nomes: new Map(vendedores.map(x => [x.cod, titulo(x.nome)])), carga: carga[0], metas: {}, folgas};
+  const b = {nomes: new Map(vendedores.map(x => [x.cod, titulo(x.nome)])), carga: carga[0], metas: {}, folgas, edita};
   for (const m of metas) (b.metas[m.mes] ??= {})[m.ven] = +m.valor;
   return b;
+}
+/** Login completo ou só de consulta? Aqui só decide o que aparece: quem impede a gravação é o banco. */
+async function podeEditar() {
+  const {data, error} = await sb.rpc('painel_edita');
+  if (error?.code === 'PGRST202') return true; // banco ainda sem essa função: só existem logins completos
+  if (error) throw error;
+  return data === true;
 }
 const semTabela = e => e?.code === 'PGRST205' || e?.code === '42P01';
 /** Feriados e férias cadastrados. Sem as tabelas, o painel segue só com os feriados fixos. */
@@ -60,7 +67,7 @@ function doAno(ano) {
 
 // ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês/período)
 function estado() {
-  const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) ? a : 'mes';
+  const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) && (base.edita || !FUTURO.includes(a)) ? a : 'mes';
   const ano = Math.min(+hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
   let mes = `${ano}-${String(Math.min(12, Math.max(1, +m || +hoje.slice(5, 7)))).padStart(2, '0')}`;
   if (mes > hoje.slice(0, 7)) mes = hoje.slice(0, 7);
@@ -102,7 +109,7 @@ async function montar(e, avisos) {
   if (aba === 'metas') return T.telaMetas({ano, metas: base.metas, ...await vendedoresDoAno(ano, hoje)});
   if (aba === 'folgas') return T.telaFolgas({ano, falta: base.folgas.falta, sql: SQL_FOLGAS, feriados: feriadosDoAno(ano), ferias: feriasDoAno(ano), ...await vendedoresDoAno(ano, hoje)});
   const [vendas, orcs, todosAbertos] = await doAno(ano);
-  if (C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
+  if (base.edita && C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
   const v = new Map(), pegar = (c, novo) => { if (!v.has(c)) v.set(c, novo()); return v.get(c); };
   if (aba === 'ano') {
     for (const r of vendas) { const x = pegar(r.ven, () => ({valor: Array(12).fill(0), qtd: Array(12).fill(0), meta: Array(12).fill(0), deveria: Array(12).fill(0), ordem: 0})), i = +r.dia.slice(5, 7) - 1;
@@ -115,7 +122,7 @@ async function montar(e, avisos) {
         x.meta[i] = metas[c];
         x.deveria[i] = R.indicadores({...R.vazio(), meta: metas[c]}, R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)).deveria ?? metas[c]; } }
     const l = [...v].filter(([, x]) => R.soma(x.qtd) > 0);
-    return l.length ? T.telaAno({v: ordenar(l), ano, hoje, nome, totais}) : null;
+    return l.length ? T.telaAno({v: ordenar(l), edita: base.edita, ano, hoje, nome, totais}) : null;
   }
   const periodo = COM_PERIODO.includes(aba) ? e.periodo : null, calMes = R.calendario(mes, hoje, extras());
   const cal = periodo ? R.calendario(mes, hoje, extras(), periodo) : calMes, linha = c => pegar(c, R.vazio);
@@ -123,7 +130,7 @@ async function montar(e, avisos) {
     x.dias[r.dia] = {valor, qtd: r.qtd}; x.valor += valor; x.qtd += r.qtd; if (r.dia < hoje) x.ateOntem += valor; }
   const metas = base.metas[mes];
   if (metas) for (const c in metas) linha(c).meta = metas[c];
-  else avisos.push(`Não há metas cadastradas para ${T.MESES[e.mesN - 1]} de ${ano}. Digite-as na aba Metas.`);
+  else avisos.push(`Não há metas cadastradas para ${T.MESES[e.mesN - 1]} de ${ano}.${base.edita ? ' Digite-as na aba Metas.' : ''}`);
   for (const o of orcs) if (periodo ? o.mes in cal.dias : o.mes.startsWith(mes)) { const x = linha(o.ven);
     x.emit += o.emitidos; x.pend += o.pendentes; x.pendValor += +o.valor_pendente; }
   const abertos = todosAbertos.filter(a => a.data in cal.dias).sort((a, b) => b.valor - a.valor);
@@ -138,13 +145,15 @@ async function montar(e, avisos) {
 }
 
 async function mostrar() {
-  const n = ++pedido, e = estado(), {aba, ano, mes, mesN, hoje, p} = e, avisos = [];
+  const n = ++pedido, avisos = [];
   $('main')?.classList.add('carregando');
   try {
     base ??= await carregarBase();
+    if (n !== pedido) return;
+    const e = estado(), {aba, ano, mes, mesN, hoje, p} = e;
     const tela = await montar(e, avisos);
     if (n !== pedido) return; // outra aba foi aberta enquanto esta carregava
-    if (Date.now() - Date.parse(base.carga.gravada_em) > 36 * 36e5) avisos.unshift('Os dados estão há mais de um dia sem atualizar. No GitHub, abra Actions > Atualizar painel e veja o último resultado.');
+    if (Date.now() - Date.parse(base.carga.gravada_em) > 36 * 36e5) avisos.unshift('Os dados estão há mais de um dia sem atualizar.' + (base.edita ? ' No GitHub, abra Actions > Atualizar painel e veja o último resultado.' : ''));
     const anos = []; for (let a = +hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
     const semMes = aba === 'ano' || FUTURO.includes(aba), em = base.carga.origem_em, datas = COM_PERIODO.includes(aba);
     const dias = datas ? Object.keys(R.calendario(mes, hoje, {}).dias) : [], op = sel => dias.map(d => `<option value="${d.slice(8)}"${d === sel ? ' selected' : ''}>${T.diaSemana(d)}</option>`).join('');
@@ -153,7 +162,7 @@ async function mostrar() {
 ${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}
 ${datas ? `<label>De<select id="de">${op(e.periodo?.de ?? dias[0])}</select></label><label>Até<select id="ate">${op(e.periodo?.ate ?? dias.at(-1))}</select></label>${p ? '<button id="inteiro" type="button">Mês inteiro</button>' : ''}` : ''}</form>
 <button id="tema" type="button"></button><button id="sair" type="button">Sair</button></header>
-<nav aria-label="Visões">${Object.entries(ABAS).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+<nav aria-label="Visões">${Object.entries(ABAS).filter(([k]) => base.edita || !FUTURO.includes(k)).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
 <main>${avisos.map(a => `<p class="alerta"><b>Atenção:</b> ${h(a)}</p>`).join('')}${tela ? tela.html : '<section class="card"><h2>Nenhuma venda no período</h2><p>Escolha outro mês ou ano.</p></section>'}</main>`;
     ligar(e);
     if (recado && $('#aviso')) avisar(recado, true);

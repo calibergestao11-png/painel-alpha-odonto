@@ -63,7 +63,7 @@ ${[...[...v].map(([c, x]) => [nome(c), [x], '']), ...tot.map(([n, l]) => [n, l, 
 }
 
 /** Aqui cada linha de v é {valor, qtd, meta, deveria}, listas de 12. */
-export function telaAno({v, ano, hoje, nome, totais}) {
+export function telaAno({v, edita, ano, hoje, nome, totais}) {
   const corrente = +hoje.slice(0, 4) === ano ? +hoje.slice(5, 7) - 1 : -1, ultimo = corrente >= 0 ? corrente : 11; // corrente: mês parcial
   const porMes = (l, k) => M.map((_, i) => R.soma(l.map(x => x[k][i]))), div = (a, b) => b ? a / b : null;
   const todas = [...v.values()], val = porMes(todas, 'valor'), qtd = porMes(todas, 'qtd'), total = R.soma(val);
@@ -81,7 +81,7 @@ export function telaAno({v, ano, hoje, nome, totais}) {
   const linha = (n, vals, f, t, k) => tr([h(n), ...vals.map((x, i) => i > ultimo ? '–' : f(x)), `<b>${f(t)}</b>`], k), rs = x => reais(x), nm = x => num(x);
   const quadros = totais(v).map(([n, l]) => [n, R.metaPorMes(l)]), geral = quadros[0][1];
   const lm = (n, x, k) => tr([n, reais(x.meta), reais(x.valor), selo(x.pct), reais(x.deveria), gap(x.gap)], k);
-  const metas = `<section class="card"><h2>Meta total x realizado por mês em ${ano}</h2><p>${geral.com ? `A meta soma os vendedores com venda no mês. “Deveria estar” é a meta pelos dias úteis já passados: com 50% dos dias, 50% da meta. Em mês fechado, é a meta inteira.${geral.com < ultimo + 1 ? ' Mês sem meta digitada aparece sem comparação e fica fora do total.' : ''}` : `Ainda não há metas de ${ano}. Digite-as na aba Metas para comparar.`}</p>
+  const metas = `<section class="card"><h2>Meta total x realizado por mês em ${ano}</h2><p>${geral.com ? `A meta soma os vendedores com venda no mês. “Deveria estar” é a meta pelos dias úteis já passados: com 50% dos dias, 50% da meta. Em mês fechado, é a meta inteira.${geral.com < ultimo + 1 ? ' Mês sem meta digitada aparece sem comparação e fica fora do total.' : ''}` : `Ainda não há metas de ${ano}.${edita ? ' Digite-as na aba Metas para comparar.' : ''}`}</p>
 ${geral.com ? `<div class="graf" data-g="metaMes"></div>` : ''}</section>
 ${geral.com ? `<section class="grade">${quadros.map(([n, q]) => `<div class="card"><h2>${h(n)}</h2>${tabela(['Mês', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo'],
     [...q.meses.slice(0, ultimo + 1).map((x, i) => lm(MESES[i] + (i === corrente ? '*' : ''), x)), ...(q.total ? [lm(q.com > 1 ? `Total (${q.com} meses com meta)` : 'Total (1 mês com meta)', q.total, 'total')] : [])], 'denso')}</div>`).join('')}</section>` : ''}`;
@@ -138,7 +138,7 @@ export function telaFolgas({ano, falta, feriados, ferias, ativos, lista, sql}) {
 <td>${f.chave ? 'Sim' : `<input type="checkbox" data-dia="${i}" aria-label="Fechado em ${dm(f.data)}, ${h(f.nome)}"${f.fecha ? ' checked' : ''}${trava}>`}<td>${f.chave ? `<button type="button" data-feriado="${i}" aria-label="Remover ${h(f.nome)}, ${dm(f.data)}">Remover</button>` : ''}</tr>`;
   const quadro = mun => { const l = feriados.map((f, i) => !!f.municipal === mun ? linha(f, i) : '').join('');
     return l && `<div class="rola"><table><thead><tr><th>Dia<th class="tx">Nome<th>Fechado<th></tr></thead><tbody>${l}</tbody></table></div>`; };
-  return {graf: {}, html: `${falta ? `<p class="alerta"><b>Falta um passo:</b> para cadastrar, rode uma vez o arquivo <a href="${h(sql)}" target="_blank" rel="noopener">feriados_ferias.sql</a> no SQL Editor do Supabase e recarregue esta página.</p>` : ''}
+  return {graf: {}, html: `${falta ? `<p class="alerta"><b>Falta um passo:</b> para cadastrar, rode uma vez o arquivo <a href="${h(sql)}" target="_blank" rel="noopener">criar_tabelas.sql</a> no SQL Editor do Supabase e recarregue esta página.</p>` : ''}
 <p id="aviso" role="status" hidden></p><div class="grade folgas"><section class="card"><h2>Férias por vendedor em ${ano}</h2><p>Os dias de férias não contam como dias úteis do vendedor no ritmo, na meta diária e na projeção. A meta do mês não muda.</p>
 <form id="ferias" class="novo"><label class="cresce">Vendedor<select name="ven" required${trava}><option value="">Escolha</option>${op(lista.filter(([c]) => ativos.has(c)))}${outros.length ? `<optgroup label="Outros do cadastro">${op(outros)}</optgroup>` : ''}</select></label>
 <label>Início<input type="date" name="de" min="2000-01-01" max="2099-12-31" required${trava}></label><label>Fim<input type="date" name="ate" min="2000-01-01" max="2099-12-31" required${trava}></label><button class="forte"${trava}>Adicionar</button></form>
