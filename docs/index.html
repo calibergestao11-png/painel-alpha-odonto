@@ -2,7 +2,21 @@
 <html lang="pt-BR" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Controladoria Comercial · Alpha Odonto</title>
-<script>try{document.documentElement.dataset.theme=localStorage.tema||'dark'}catch(e){}</script>
-<link rel="stylesheet" href="estilo.css"><link rel="icon" href="logo.png">
-<script src="supabase.js" defer></script><script type="module" src="app.js"></script></head>
-<body><div id="raiz"><main class="caixa"><p>Carregando…</p></main></div><div id="dica" role="status" hidden></div></body></html>
+<script>
+try{document.documentElement.dataset.theme=localStorage.tema||'dark'}catch(e){}
+// Endereço novo a cada abertura: o navegador nunca mistura arquivos antigos e novos do painel.
+var versao='?v='+Date.now();
+document.write('<link rel="stylesheet" href="estilo.css'+versao+'">');
+</script>
+<link rel="icon" href="logo.png"></head>
+<body><div id="raiz"><main class="caixa"><p>Carregando…</p></main></div><div id="dica" role="status" hidden></div>
+<script src="supabase.js"></script>
+<script>
+// Todo arquivo importado por app.js ou telas.js precisa estar nesta lista.
+(function(){
+  var imports={},novo=function(a){document.body.append(Object.assign(document.createElement('script'),a))};
+  ['config','regras','telas','graficos'].forEach(function(n){imports['./'+n+'.js']='./'+n+'.js'+versao});
+  novo({type:'importmap',textContent:JSON.stringify({imports:imports})});
+  novo({type:'module',src:'app.js'+versao});
+})();
+</script></body></html>
