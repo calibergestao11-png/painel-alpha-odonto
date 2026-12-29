@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendario, comFerias, diasUteis, feriados, indicadores, indicadoresTotal, mesmoNome, semanasAcumuladas, uteisAte, vazio, valorDigitado } from '../docs/regras.js';
+import { calendario, comFerias, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, semanasAcumuladas, uteisAte, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -45,4 +45,11 @@ test('férias', () => {
   const s = semanasAcumuladas([a], cal.semanas); assert.deepEqual([s[0].meta, s[1].meta, s[2].meta, s[4].meta].map(Math.round), [0, 0, 50000, 110000]);
   // Sem férias, o total é igual ao calculado de uma vez.
   const u = indicadoresTotal([b, b], cal); perto(u.deveria, 360000); perto(u.projecao, 200000); perto(u.ritmo, 90);
+});
+test('período dentro do mês', () => {
+  assert.deepEqual(lerPeriodo('2026-12', '05-15'), {de: '2026-12-05', ate: '2026-12-15'});
+  for (const x of ['01-31', '15-05', '00-10', '10-32', 'abc', '', undefined]) assert.equal(lerPeriodo('2026-12', x), null);
+  assert.equal(lerPeriodo('2026-02', '01-28'), null); assert.equal(lerPeriodo('2026-02', '10-29'), null);
+  const c = calendario('2026-12', '2026-12-29', extras, {de: '2026-12-21', ate: '2026-12-31'});
+  assert.deepEqual([c.inicio, c.fim, c.uteis, c.passados, c.feriados.length], ['2026-12-21', '2026-12-31', 6, 4, 3]);
 });

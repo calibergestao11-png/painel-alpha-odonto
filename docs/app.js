@@ -50,7 +50,7 @@ function doAno(ano) {
   if (!cache.has(ano)) {
     const p = Promise.all([
       ler('vendas', ['dia', 'ven'], q => q.gte('dia', `${ano}-01-01`).lte('dia', `${ano}-12-31`)),
-      ler('orcamentos', ['mes', 'ven'], q => q.gte('mes', `${ano}-01`).lte('mes', `${ano}-12`)),
+      ler('orcamentos', ['mes', 'ven'], q => q.gte('mes', `${ano}-01`).lte('mes', `${ano}-12-31`)),
       ler('abertos', ['id'], q => q.gte('data', `${ano}-01-01`).lte('data', `${ano}-12-31`))]);
     p.catch(() => cache.delete(ano));
     cache.set(ano, p);
@@ -58,15 +58,17 @@ function doAno(ano) {
   return cache.get(ano);
 }
 
-// ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês)
+// ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês/período)
 function estado() {
-  const [a, y, m] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) ? a : 'mes';
+  const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) ? a : 'mes';
   const ano = Math.min(+hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
   let mes = `${ano}-${String(Math.min(12, Math.max(1, +m || +hoje.slice(5, 7)))).padStart(2, '0')}`;
   if (mes > hoje.slice(0, 7)) mes = hoje.slice(0, 7);
-  return {aba, ano, mes, mesN: +mes.slice(5), hoje};
+  const periodo = R.lerPeriodo(mes, p);
+  return {aba, ano, mes, mesN: +mes.slice(5), hoje, periodo, p: periodo ? p : ''};
 }
-const endereco = (aba, ano, mes) => `#${aba}/${ano}/${mes}`;
+const endereco = (aba, ano, mes, p) => `#${aba}/${ano}/${mes}${p ? '/' + p : ''}`;
+const COM_PERIODO = ['mes', 'dia']; // abas em que dá para escolher as datas dentro do mês
 
 // ---------------------------------------------------------------- telas
 const nome = c => base.nomes.get(c) || (c === '' ? 'Sem vendedor' : `Vendedor ${c}`);
@@ -108,24 +110,28 @@ async function montar(e, avisos) {
     const l = [...v].filter(([, x]) => R.soma(x.qtd) > 0);
     return l.length ? T.telaAno({v: ordenar(l), ano, hoje, nome, totais}) : null;
   }
-  const cal = R.calendario(mes, hoje, extras()), linha = c => pegar(c, R.vazio);
-  for (const r of vendas) if (r.dia.startsWith(mes)) { const x = linha(r.ven), valor = +r.valor;
+  const periodo = COM_PERIODO.includes(aba) ? e.periodo : null, calMes = R.calendario(mes, hoje, extras());
+  const cal = periodo ? R.calendario(mes, hoje, extras(), periodo) : calMes, linha = c => pegar(c, R.vazio);
+  for (const r of vendas) if (r.dia in cal.dias) { const x = linha(r.ven), valor = +r.valor;
     x.dias[r.dia] = {valor, qtd: r.qtd}; x.valor += valor; x.qtd += r.qtd; if (r.dia < hoje) x.ateOntem += valor; }
   const metas = base.metas[mes];
   if (metas) for (const c in metas) linha(c).meta = metas[c];
   else avisos.push(`Não há metas cadastradas para ${T.MESES[e.mesN - 1]} de ${ano}. Digite-as na aba Metas.`);
-  for (const o of orcs) if (o.mes === mes) Object.assign(linha(o.ven), {emit: o.emitidos, pend: o.pendentes, pendValor: +o.valor_pendente});
-  const abertos = todosAbertos.filter(a => a.data.startsWith(mes)).sort((a, b) => b.valor - a.valor);
-  for (const [c, x] of v) x.cal = R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje);
-  const ferias = base.folgas.ferias.filter(f => f.de <= cal.fim && f.ate >= mes + '-01');
+  for (const o of orcs) if (periodo ? o.mes in cal.dias : o.mes.startsWith(mes)) { const x = linha(o.ven);
+    x.emit += o.emitidos; x.pend += o.pendentes; x.pendValor += +o.valor_pendente; }
+  const abertos = todosAbertos.filter(a => a.data in cal.dias).sort((a, b) => b.valor - a.valor);
+  for (const [c, x] of v) { const suas = base.folgas.ferias.filter(f => f.ven === c); x.cal = R.comFerias(cal, suas, hoje);
+    // Num período, a meta é a parte do mês que cabe aos dias úteis dele.
+    if (periodo && x.meta) x.meta = x.meta * x.cal.uteis / (R.comFerias(calMes, suas, hoje).uteis || 1) || null; }
+  const ferias = base.folgas.ferias.filter(f => f.de <= cal.fim && f.ate >= cal.inicio);
   const l = [...v].filter(([, x]) => x.qtd > 0), fora = [...v].filter(([, x]) => !x.qtd && (x.meta || x.pend || x.valor));
   l.forEach(([, x]) => { x.ordem = x.valor; });
   if (!l.length) return null;
-  return {mes: T.telaMes, semana: T.telaSemana, dia: T.telaDia}[aba]({v: ordenar(l), fora, ferias, abertos, cal, mes, hoje, nome, totais});
+  return {mes: T.telaMes, semana: T.telaSemana, dia: T.telaDia}[aba]({v: ordenar(l), fora, ferias, abertos, cal, uteisMes: periodo ? calMes.uteis : null, mes, hoje, nome, totais});
 }
 
 async function mostrar() {
-  const n = ++pedido, e = estado(), {aba, ano, mesN, hoje} = e, avisos = [];
+  const n = ++pedido, e = estado(), {aba, ano, mes, mesN, hoje, p} = e, avisos = [];
   $('main')?.classList.add('carregando');
   try {
     base ??= await carregarBase();
@@ -133,12 +139,14 @@ async function mostrar() {
     if (n !== pedido) return; // outra aba foi aberta enquanto esta carregava
     if (Date.now() - Date.parse(base.carga.gravada_em) > 36 * 36e5) avisos.unshift('Os dados estão há mais de um dia sem atualizar. No GitHub, abra Actions > Atualizar painel e veja o último resultado.');
     const anos = []; for (let a = +hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
-    const semMes = aba === 'ano' || FUTURO.includes(aba), em = base.carga.origem_em;
-    raiz.innerHTML = `<header><img src="logo.png" alt="Alpha Odonto"><div><h1>Controladoria Comercial</h1><p>${semMes ? ano : `${T.MESES[mesN - 1]} de ${ano}`} · dados do ERP de ${em ? `${T.dm(em)}/${em.slice(0, 4)} ${em.slice(11, 16)}` : 'data desconhecida'}</p></div>
+    const semMes = aba === 'ano' || FUTURO.includes(aba), em = base.carga.origem_em, datas = COM_PERIODO.includes(aba);
+    const dias = datas ? Object.keys(R.calendario(mes, hoje, {}).dias) : [], op = sel => dias.map(d => `<option value="${d.slice(8)}"${d === sel ? ' selected' : ''}>${T.diaSemana(d)}</option>`).join('');
+    raiz.innerHTML = `<header><img src="logo.png" alt="Alpha Odonto"><div><h1>Controladoria Comercial</h1><p>${semMes ? ano : `${T.MESES[mesN - 1]} de ${ano}${datas && p ? `, de ${T.dm(e.periodo.de)} a ${T.dm(e.periodo.ate)}` : ''}`} · dados do ERP de ${em ? `${T.dm(em)}/${em.slice(0, 4)} ${em.slice(11, 16)}` : 'data desconhecida'}</p></div>
 <form class="filtro"><label>Ano<select id="ano">${anos.map(a => `<option${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
-${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}</form>
+${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}
+${datas ? `<label>De<select id="de">${op(e.periodo?.de ?? dias[0])}</select></label><label>Até<select id="ate">${op(e.periodo?.ate ?? dias.at(-1))}</select></label>${p ? '<button id="inteiro" type="button">Mês inteiro</button>' : ''}` : ''}</form>
 <button id="tema" type="button"></button><button id="sair" type="button">Sair</button></header>
-<nav aria-label="Visões">${Object.entries(ABAS).map(([k, t]) => `<a href="${endereco(k, ano, mesN)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+<nav aria-label="Visões">${Object.entries(ABAS).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
 <main>${avisos.map(a => `<p class="alerta"><b>Atenção:</b> ${h(a)}</p>`).join('')}${tela ? tela.html : '<section class="card"><h2>Nenhuma venda no período</h2><p>Escolha outro mês ou ano.</p></section>'}</main>`;
     ligar(e);
     if (recado && $('#aviso')) avisar(recado, true);
@@ -158,6 +166,11 @@ function ligar({aba, ano, mesN}) {
   $('#sair').onclick = () => sb.auth.signOut({scope: 'local'});
   const ir = () => { location.hash = endereco(aba, $('#ano').value, $('#mes')?.value ?? mesN); };
   $('#ano').onchange = ir; if ($('#mes')) $('#mes').onchange = ir;
+  // Trocar o mês volta ao mês inteiro. Se uma data passar da outra, a outra acompanha.
+  const de = $('#de'), ate = $('#ate'), datas = () => { location.hash = endereco(aba, ano, mesN, `${de.value}-${ate.value}`); };
+  if (de) { de.onchange = () => { if (ate.value < de.value) ate.value = de.value; datas(); };
+    ate.onchange = () => { if (ate.value < de.value) de.value = ate.value; datas(); }; }
+  if ($('#inteiro')) $('#inteiro').onclick = ir;
   $('.filtro').onsubmit = ev => ev.preventDefault();
   if (aba === 'folgas') ligarFolgas(ano);
   if (aba !== 'metas') return;

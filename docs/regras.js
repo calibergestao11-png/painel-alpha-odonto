@@ -35,12 +35,12 @@ export function diasUteis(de, ate, extras) {
   return n;
 }
 
-/** Calendário do mês (AAAA-MM). Hoje conta como dia restante. */
-export function calendario(mes, hoje, extras) {
+/** Calendário do mês (AAAA-MM), ou só de um período {de, ate} dentro dele. Hoje conta como dia restante. */
+export function calendario(mes, hoje, extras, {de = mes + '-01', ate = mes + '-31'} = {}) {
   const fer = feriados(+mes.slice(0, 4), extras);
-  const c = {dias: {}, uteis: 0, passados: 0, feriados: [], semanas: [], fim: ''};
+  const c = {dias: {}, uteis: 0, passados: 0, feriados: [], semanas: [], inicio: de, fim: ''};
   let sem = null;
-  for (let d = mes + '-01'; d.startsWith(mes); d = somaDias(d, 1)) {
+  for (let d = de; d.startsWith(mes) && d <= ate; d = somaDias(d, 1)) {
     const s = semana(d), util = s < 6 && !fer[d];
     if (s < 6 && fer[d]) c.feriados.push([d, fer[d]]);
     c.dias[d] = util; c.fim = d;
@@ -64,6 +64,13 @@ export function comFerias(cal, ferias, hoje) {
   for (const d in dias) if (ferias.some(f => f.de <= d && d <= f.ate)) dias[d] = false;
   const uteis = Object.keys(dias).filter(d => dias[d]);
   return {dias, uteis: uteis.length, passados: uteis.filter(d => d < hoje).length};
+}
+
+/** Período escolhido, como "05-15", em {de, ate}. Nulo quando é o mês inteiro ou não faz sentido. */
+export function lerPeriodo(mes, texto) {
+  const [, a, b] = /^(\d\d)-(\d\d)$/.exec(texto ?? '') ?? [], fim = somaDias(somaDias(mes + '-28', 4).slice(0, 7) + '-01', -1);
+  if (!a || a < '01' || a > b || b > fim.slice(8) || (a === '01' && b === fim.slice(8))) return null;
+  return {de: `${mes}-${a}`, ate: `${mes}-${b}`};
 }
 
 /** Meta das linhas até o dia, cada vendedor pelos seus dias úteis. Quem não tem dia útil no mês entra com a meta inteira. Nula se ninguém tem meta. */

@@ -47,6 +47,7 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 - Só aparecem vendedores com venda no período, e os totais somam só eles.
 - Dias úteis: segunda a sexta, sem feriados nacionais, 24/12, 31/12 e os dias cadastrados na aba **Feriados e férias**. Ali também se marca o feriado em que a empresa trabalha.
 - Férias: os dias não contam como úteis para o vendedor no ritmo, na meta diária e na projeção. A meta do mês não muda. Nos totais, ritmo e projeção somam os de cada vendedor.
+- Datas dentro do mês (Visão mês e Visão diária): tudo passa a valer só para o período, e a meta é a do mês proporcional aos dias úteis escolhidos.
 - Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
 
 Tipos de movimento e status ficam no começo de `sincronizar/sincronizar.py`. O vendedor com total separado fica em `docs/config.js`.

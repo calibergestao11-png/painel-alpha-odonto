@@ -13,6 +13,7 @@ const pc = v => v == null ? '–' : num(v, 1) + '%';
 const selo = v => v == null ? '–' : `<span class="selo ${v >= 100 ? 'bom' : v >= 80 ? 'medio' : 'ruim'}">${pc(v)}</span>`;
 const gap = v => v == null ? '–' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${reais(v, true)}</span>`;
 export const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+export const diaSemana = d => `${dm(d)} ${DS[R.semana(d)]}`;
 const th = l => l.map(x => `<th>${x}`).join('');
 const tr = (cel, classe = '') => `<tr class="${classe}">${cel.map(c => `<td>${c}`).join('')}</tr>`;
 const tabela = (cab, corpo, classe = '') => `<div class="rola"><table class="${classe}"><thead><tr>${th(cab)}</tr></thead><tbody>${corpo.join('')}</tbody></table></div>`;
@@ -20,30 +21,31 @@ const cartoes = l => `<section class="kpis">${l.map(([k, x, s]) => `<div class="
 
 const periodo = f => `${dm(f.de)} a ${dm(f.ate)}`;
 /** v: Map de código -> linha, já em ordem. totais(v): [[nome, linhas]]. */
-export function telaMes({v, fora, ferias, abertos, cal, mes, hoje, nome, totais}) {
+export function telaMes({v, fora, ferias, abertos, cal, uteisMes, mes, hoje, nome, totais}) {
+  const onde = uteisMes === null ? 'no mês' : 'no período', deles = uteisMes === null ? 'do mês' : 'do período';
   const linhas = [...v].map(([c, x]) => [nome(c), R.indicadores(x)]);
   const tot = totais(v).map(([n, l]) => [n, R.indicadoresTotal(l, cal)]);
   const t = tot[0][1], ritmo = cal.uteis ? 100 * cal.passados / cal.uteis : 0;
   const porMeta = linhas.filter(([, x]) => x.pct !== null).map(([n, x]) => ({nome: n, pct: x.pct, ritmo: x.ritmo, meta: x.meta, valor: x.valor})).sort((a, b) => b.pct - a.pct);
   const linha = ([n, x], classe) => tr([h(n), reais(x.meta), reais(x.valor), selo(x.pct), reais(x.deveria), gap(x.gap), reais(x.media), reais(x.necessaria),
     reais(x.projecao), reais(x.ticket), num(x.qtd), num(x.emit), num(x.pend), reais(x.pendValor), pc(x.conv)], classe);
-  const html = `<section class="card"><div class="cal"><div><b>Calendário do mês</b><span>${dm(mes + '-01')} a ${dm(cal.fim)}/${mes.slice(0, 4)}</span></div>
+  const html = `<section class="card"><div class="cal"><div><b>${uteisMes === null ? 'Calendário do mês' : 'Período escolhido'}</b><span>${dm(cal.inicio)} a ${dm(cal.fim)}/${mes.slice(0, 4)}</span></div>
 ${[['Dias úteis', cal.uteis], ['Dias passados', cal.passados], ['Dias restantes', cal.uteis - cal.passados], ['Feriados', cal.feriados.length], ['Semanas', cal.semanas.length], ['% dos dias', pc(ritmo)]]
     .map(([k, x]) => `<div><span>${k}</span><strong>${x}</strong></div>`).join('')}</div>
 <p>Segunda a sexta, sem os feriados${cal.feriados.length ? ` (${h(cal.feriados.map(([d, n]) => `${dm(d)} ${n}`).join(', '))})` : ''}. Hoje conta como dia restante.</p>${ferias.length ? `
-<p><b>Férias no mês:</b> ${h(ferias.map(f => `${nome(f.ven)} (${periodo(f)})`).join(', '))}. Esses dias não contam como úteis para o vendedor.</p>` : ''}</section>
-${cartoes([['Meta', reais(t.meta), ''], ['Realizado', reais(t.valor), t.pct === null ? '' : pc(t.pct) + ' da meta'], ['Ticket médio', reais(t.ticket), 'média por pedido'],
-    ['Conversão', pc(t.conv), `${num(t.qtd)} pedidos ÷ (${num(t.qtd)} + ${num(t.pend)} orç. pendentes)`], ['Pedidos', num(t.qtd), 'notas de venda no mês'],
-    ['Orç. em aberto', reais(t.pendValor), `${num(t.pend)} de ${num(t.emit)} orçamentos do mês`], ['Média diária', reais(t.media), t.necessaria === null ? '' : 'necessária: ' + reais(t.necessaria)],
+<p><b>Férias ${onde}:</b> ${h(ferias.map(f => `${nome(f.ven)} (${periodo(f)})`).join(', '))}. Esses dias não contam como úteis para o vendedor.</p>` : ''}</section>
+${cartoes([['Meta', reais(t.meta), uteisMes !== null && t.meta ? `parte do mês: ${cal.uteis} de ${uteisMes} dias úteis` : ''], ['Realizado', reais(t.valor), t.pct === null ? '' : pc(t.pct) + ' da meta'], ['Ticket médio', reais(t.ticket), 'média por pedido'],
+    ['Conversão', pc(t.conv), `${num(t.qtd)} pedidos ÷ (${num(t.qtd)} + ${num(t.pend)} orç. pendentes)`], ['Pedidos', num(t.qtd), 'notas de venda ' + onde],
+    ['Orç. em aberto', reais(t.pendValor), `${num(t.pend)} de ${num(t.emit)} orçamentos ${deles}`], ['Média diária', reais(t.media), t.necessaria === null ? '' : 'necessária: ' + reais(t.necessaria)],
     ['Projeção', reais(t.projecao), t.meta && t.projecao !== null ? pc(100 * t.projecao / t.meta) + ' da meta' : '']])}
 ${porMeta.length ? `<section class="grade meta"><div class="card"><h2>Meta atingida</h2><div class="graf" data-g="medidor"></div><p>A marca mostra onde a meta deveria estar pelos dias úteis decorridos.</p></div>
 <div class="card"><h2>% da meta atingida por vendedor</h2><p>Quem não alcança a linha vertical está abaixo do ritmo.${ferias.length ? ' Quem teve férias tem a própria marca.' : ''}</p><div class="graf" data-g="porMeta"></div></div></section>` : ''}
 <section class="card"><h2>Acompanhamento por vendedor</h2>${tabela(['Vendedor', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo', 'Média diária', 'Meta diária', 'Projeção', 'Ticket médio', 'Pedidos',
     'Orç. emitidos', 'Orç. pendentes', 'R$ orç. pendentes', '% conversão'], [...linhas.map(l => linha(l)), ...tot.map(l => linha(l, 'total'))], 'denso')}
-${fora.length ? `<p>Fora da tabela e dos totais, por não terem venda no mês: ${h(fora.map(([c, x]) => `${nome(c)} (${[x.meta && 'meta ' + reais(x.meta), x.pend && `${num(x.pend)} orç. em aberto, ${reais(x.pendValor)}`, x.valor && 'devoluções ' + reais(x.valor)].filter(Boolean).join(', ')})`).join('; '))}.</p>` : ''}</section>
-<section class="card"><h2>Orçamentos em aberto</h2><p>Feitos no mês e ainda pendentes. ${abertos.length > 200 ? `Os 200 maiores de ${num(abertos.length)}` : 'Do maior para o menor valor'}.</p>
+${fora.length ? `<p>Fora da tabela e dos totais, por não terem venda ${onde}: ${h(fora.map(([c, x]) => `${nome(c)} (${[x.meta && 'meta ' + reais(x.meta), x.pend && `${num(x.pend)} orç. em aberto, ${reais(x.pendValor)}`, x.valor && 'devoluções ' + reais(x.valor)].filter(Boolean).join(', ')})`).join('; '))}.</p>` : ''}</section>
+<section class="card"><h2>Orçamentos em aberto</h2><p>Feitos ${onde} e ainda pendentes. ${abertos.length > 200 ? `Os 200 maiores de ${num(abertos.length)}` : 'Do maior para o menor valor'}.</p>
 <div class="rola alta"><table><thead><tr><th>Cliente<th class="tx">Vendedor<th>Data<th>Dias em aberto<th>Movimento<th>Valor</tr></thead><tbody>
-${abertos.slice(0, 200).map(x => `<tr><td>${h(x.cliente)}<td class="tx">${h(nome(x.ven))}<td>${dm(x.data)}/${x.data.slice(0, 4)}<td>${num(Math.max(0, (Date.parse(hoje) - Date.parse(x.data)) / 864e5))}<td>${h(x.id)}<td>${reais(x.valor)}</tr>`).join('') || '<tr><td colspan="6">Nenhum orçamento em aberto no mês.</tr>'}</tbody></table></div></section>`;
+${abertos.slice(0, 200).map(x => `<tr><td>${h(x.cliente)}<td class="tx">${h(nome(x.ven))}<td>${dm(x.data)}/${x.data.slice(0, 4)}<td>${num(Math.max(0, (Date.parse(hoje) - Date.parse(x.data)) / 864e5))}<td>${h(x.id)}<td>${reais(x.valor)}</tr>`).join('') || '<tr><td colspan="6">Nenhum orçamento em aberto ${onde}.</tr>'}</tbody></table></div></section>`;
   return {html, graf: {meta: {pct: t.pct, ritmo: t.ritmo, periodo: ritmo}, porMeta}};
 }
 
@@ -89,7 +91,7 @@ ${tabela(['Vendedor', ...M.map((n, i) => n + (i === corrente ? '*' : '')), 'Tota
   return {html, graf: {pilha: {series, parcial: corrente, n: ultimo + 1}, ticket: {v: val.map((x, i) => i <= ultimo ? div(x, qtd[i]) : null), parcial: corrente}}};
 }
 
-export function telaDia({v, cal, hoje, nome, totais}) {
+export function telaDia({v, cal, uteisMes, hoje, nome, totais}) {
   const todas = [...v.values()], tot = totais(v), no = (l, d, k) => R.soma(l.map(x => x.dias[d]?.[k] ?? 0));
   // Dias até hoje: todos os úteis e os demais que tiveram movimento.
   const dias = Object.keys(cal.dias).filter(d => d <= hoje && (cal.dias[d] || todas.some(x => x.dias[d])));
@@ -99,7 +101,7 @@ export function telaDia({v, cal, hoje, nome, totais}) {
       num(q), reais(q ? x / q : null), reais(ac), reais(m), selo(m ? 100 * ac / m : null)]); });
   corpo.push(tr(['Total', ...todas.map(y => reais(y.valor)), ...tot.map(([, l]) => reais(R.somar(l).valor)), num(t.qtd), reais(t.qtd ? t.valor / t.qtd : null), reais(t.valor), reais(meta), selo(meta ? 100 * t.valor / meta : null)], 'total'));
   const html = `<section class="card"><h2>Faturamento por dia</h2><div class="graf" data-g="colunas"></div></section>
-<section class="card"><h2>Dia a dia por vendedor</h2><p>Aparecem os dias úteis e os outros dias com venda. O acumulado e a meta consideram todos os vendedores da tabela.</p>
+<section class="card"><h2>Dia a dia por vendedor</h2><p>Aparecem os dias úteis e os outros dias com venda. O acumulado e a meta consideram todos os vendedores da tabela${uteisMes === null ? '' : ' e começam no primeiro dia do período, com a meta proporcional aos dias úteis'}.</p>
 ${tabela(['Dia', ...[...v.keys()].map(c => h(nome(c))), ...tot.map(([n]) => h(n)), 'Pedidos', 'Ticket médio', 'Acumulado', 'Meta acumulada', '% meta'], corpo)}</section>`;
   return {html, graf: {colunas: {rotulos: dias.map(d => d.slice(8)), nomes: dias.map(d => `${dm(d)}, ${DS[R.semana(d)]}`), valores: dias.map(d => no(todas, d, 'valor')),
     parcial: dias.at(-1) === hoje ? dias.length - 1 : -1, ref: meta && cal.uteis ? {v: meta / cal.uteis, nome: 'Meta por dia útil'} : null}}};

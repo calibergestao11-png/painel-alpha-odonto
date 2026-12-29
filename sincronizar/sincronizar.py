@@ -70,7 +70,7 @@ def ler(con):
             GROUP BY 1, 2""",
         [VENDA, VENDA, EMPRESA, VENDA + DEVOLUCAO])
     orcamentos = consulta(
-        f"""SELECT DATE_FORMAT(DATAEMISSAO, '%%Y-%%m'), COALESCE(CODVEN1,''), COUNT(*),
+        f"""SELECT DATE(DATAEMISSAO), COALESCE(CODVEN1,''), COUNT(*),
                    SUM(COALESCE(STATUSPEDIDO,'') IN %s),
                    SUM(IF(COALESCE(STATUSPEDIDO,'') IN %s, {LIQUIDO}, 0))
             FROM erp_tmov WHERE {ATIVO} AND CODTMV IN %s AND DATAEMISSAO IS NOT NULL
@@ -89,6 +89,7 @@ def ler(con):
     return {
         "vendedores": [{"cod": c, "nome": n or f"Vendedor {c}"} for c, n in vendedores],
         "vendas": [{"dia": d, "ven": v, "qtd": int(q), "valor": x} for d, v, q, x in vendas],
+        # Um total por dia. A coluna se chama "mes" porque antes era um por mês.
         "orcamentos": [{"mes": m, "ven": v, "emitidos": n, "pendentes": int(p), "valor_pendente": x}
                        for m, v, n, p, x in orcamentos],
         "abertos": [{"id": i, "data": d, "cliente": clientes.get(c) or "Sem cliente", "ven": v, "valor": x}

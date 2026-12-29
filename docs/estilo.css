@@ -7,7 +7,7 @@ body{margin:0;background:var(--plano);color:var(--tx);font:15px/1.45 system-ui,-
 header>div{flex:1;min-width:200px;align-self:center}header img{height:72px}
 header img,.caixa img{background:#fff;border-radius:8px;display:block}
 h1{font-size:22px;margin:0}h2{font-size:15px;margin:0;font-weight:600}p{margin:4px 0 0;color:var(--tx2);font-size:13px}
-.filtro{display:flex;gap:8px;align-items:end}.filtro label{display:grid;font-size:12px;color:var(--tx2)}
+.filtro{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.filtro label{display:grid;font-size:12px;color:var(--tx2)}
 input,select,button{font:inherit;color:var(--tx);background:var(--sup);border:1px solid var(--eixo);border-radius:6px;padding:7px 10px}
 button{cursor:pointer}button.forte{background:var(--acento);color:var(--acentotx);border-color:transparent;font-weight:600}
 :focus-visible{outline:2px solid var(--acento);outline-offset:2px}
