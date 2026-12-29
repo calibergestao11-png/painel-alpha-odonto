@@ -120,6 +120,9 @@ export function metaPorMes(linhas) {
   return {meses, com: com.length, total: com.length ? quadro(t('meta'), t('valor'), t('deveria')) : null};
 }
 
+/** Variação % de cada mês sobre o anterior. Nula no primeiro e quando o anterior não tem valor. */
+export const variacoes = l => l.map((x, i) => i && l[i - 1] > 0 ? 100 * (x / l[i - 1] - 1) : null);
+
 /** Realizado por semana e acumulado. A meta vai até o fim de cada semana, mesmo na que está em andamento: a última fecha na meta do mês. */
 export function semanasAcumuladas(linhas, sem) {
   let acum = 0;

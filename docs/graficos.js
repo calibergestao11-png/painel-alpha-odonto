@@ -77,6 +77,17 @@ const desenhos = {
       const l = document.createElement('p'); l.textContent = `Linha tracejada: ${ref.nome.toLowerCase()}, ${reais(ref.v)}.`; g.append(l); }
     valores.forEach((v, i) => a.alvo(i, nomes[i] + '\n' + reais(v) + (ref ? `\n${ref.nome}: ${reais(ref.v)}` : '')));
   },
+  evolucao(g) {
+    const {series, parcial} = D.evolucao, leg = document.createElement('div'), todos = series.flatMap(x => x.v), sinal = v => { const q = Math.round(v * 10) / 10 || 0; return (q > 0 ? '+' : q < 0 ? '−' : '') + pc(Math.abs(q)); }; leg.className = 'leg'; g.append(leg);
+    const a = eixo(g, 12, Math.min(...todos), Math.max(...todos));
+    series.forEach((x, k) => { const cor = `var(--s${k + 1})`, q = document.createElement('span'), m = document.createElement('i'); m.style.background = cor; q.append(m, x.nome); leg.append(q);
+      x.v.forEach((v, i) => { if (i) el(a.s, 'path', {d: `M${a.x(i - 1)},${a.y(x.v[i - 1])}L${a.x(i)},${a.y(v)}`, stroke: cor, 'stroke-width': 2, 'stroke-linecap': 'round', ...(i === parcial && {'stroke-dasharray': '3 6'})}); });
+      x.v.forEach((v, i) => { const vazado = i === parcial;
+        el(a.s, 'circle', {cx: a.x(i), cy: a.y(v), r: vazado ? 4 : 5, fill: vazado ? 'var(--sup)' : cor, stroke: vazado ? cor : 'var(--sup)', 'stroke-width': 2});
+        if (!k && x.varia[i] !== null && a.banda > 50) el(a.s, 'text', {x: a.x(i), y: a.y(v) - 12, 'text-anchor': 'middle', class: 'v'}, sinal(x.varia[i])); }); });
+    M.forEach((m, i) => { a.rot(i, a.banda > 34 ? m + (i === parcial ? '*' : '') : m[0]); if (i >= series[0].v.length) return;
+      a.alvo(i, m + (i === parcial ? ' (em andamento)' : '') + series.map(x => `\n${x.nome}: ${reais(x.v[i])}` + (x.varia[i] === null ? '' : ` (${sinal(x.varia[i])})`)).join('')); });
+  },
   metaMes(g) {
     const {meses, n, parcial} = D.metaMes, leg = document.createElement('div'); leg.className = 'leg';
     leg.innerHTML = '<span><i style="background:var(--s1)"></i>Realizado</span><span><i class="traco"></i>Meta do mês</span>'; g.append(leg);

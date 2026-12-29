@@ -10,6 +10,7 @@ const arred = (v, c) => Math.round(v * 10 ** c) / 10 ** c;
 export const num = (v, c = 0) => v == null ? '–' : (arred(v, c) < 0 ? '−' : '') + fmt(v, c);
 export const reais = (v, sinal) => v == null ? '–' : (arred(v, 2) < 0 ? '−' : sinal && arred(v, 2) > 0 ? '+' : '') + 'R$ ' + fmt(v, 2);
 const pc = v => v == null ? '–' : num(v, 1) + '%';
+const varia = v => v == null ? '–' : `<span class="${arred(v, 1) > 0 ? 'pos' : arred(v, 1) < 0 ? 'neg' : ''}">${arred(v, 1) > 0 ? '+' : ''}${pc(v)}</span>`;
 const selo = v => v == null ? '–' : `<span class="selo ${v >= 100 ? 'bom' : v >= 80 ? 'medio' : 'ruim'}">${pc(v)}</span>`;
 const gap = v => v == null ? '–' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${reais(v, true)}</span>`;
 export const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
@@ -84,18 +85,20 @@ export function telaAno({v, ano, hoje, nome, totais}) {
 ${geral.com ? `<div class="graf" data-g="metaMes"></div>` : ''}</section>
 ${geral.com ? `<section class="grade">${quadros.map(([n, q]) => `<div class="card"><h2>${h(n)}</h2>${tabela(['Mês', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo'],
     [...q.meses.slice(0, ultimo + 1).map((x, i) => lm(MESES[i] + (i === corrente ? '*' : ''), x)), ...(q.total ? [lm(q.com > 1 ? `Total (${q.com} meses com meta)` : 'Total (1 mês com meta)', q.total, 'total')] : [])], 'denso')}</div>`).join('')}</section>` : ''}`;
+  const evolucao = totais(v).map(([n, l]) => { const a = porMes(l, 'valor').slice(0, ultimo + 1); return {nome: n, v: a, varia: R.variacoes(a)}; });
   const html = `${cartoes(cards)}
-<section class="card"><h2>Faturamento mensal por vendedor em ${ano}</h2>${corrente >= 0 ? `<p>* Mês em andamento, até ${dm(hoje)}.</p>` : ''}
+<section class="card"><h2>Faturamento mensal por vendedor em ${ano}</h2>${corrente >= 0 ? `<p>* Mês em andamento, até ${dm(hoje)}. A variação dele compara o mês parcial com o anterior inteiro.</p>` : ''}
 ${tabela(['Vendedor', ...M.map((n, i) => n + (i === corrente ? '*' : '')), 'Total ' + ano], [...[...v].map(([c, x]) => linha(nome(c), x.valor, rs, R.soma(x.valor))), ...totais(v).flatMap(([n, l]) => {
     const a = porMes(l, 'valor'), q = porMes(l, 'qtd');
-    return [linha(n, a, rs, R.soma(a), 'total'), linha('Pedidos', q, nm, R.soma(q), 'sub'), linha('Ticket médio', a.map((x, i) => div(x, q[i])), rs, div(R.soma(a), R.soma(q)), 'sub')];
+    return [linha(n, a, rs, R.soma(a), 'total'), tr(['Variação sobre o mês anterior', ...R.variacoes(a).map((x, i) => i > ultimo ? '–' : varia(x)), '–'], 'sub'), linha('Pedidos', q, nm, R.soma(q), 'sub'), linha('Ticket médio', a.map((x, i) => div(x, q[i])), rs, div(R.soma(a), R.soma(q)), 'sub')];
   })], 'denso')}</section>
+<section class="card"><h2>Evolução do faturamento mês a mês em ${ano}</h2><p>O percentual é a variação sobre o mês anterior, no ${h(evolucao[0].nome[0].toLowerCase() + evolucao[0].nome.slice(1))}.${corrente >= 0 ? ' Trecho tracejado: mês em andamento.' : ''}</p><div class="graf" data-g="evolucao"></div></section>
 ${metas}
 <section class="grade"><div class="card larga"><h2>Composição do faturamento por mês</h2><p>Em R$ mil no topo das barras${corrente >= 0 ? '. * mês em andamento' : ''}</p><div class="graf" data-g="pilha"></div></div>
 <div class="card"><h2>Ticket médio por mês</h2><div class="graf" data-g="ticket"></div></div>
 <div class="card"><h2>Participação no ano</h2>${tabela(['Vendedor', 'Faturamento', 'Participação', 'Pedidos', 'Ticket'], [...[...v].map(([c, x]) => [nome(c), [x], '']), ...totais(v).map(([n, l]) => [n, l, 'total'])].map(([n, l, k]) => {
     const a = R.soma(porMes(l, 'valor')), q = R.soma(porMes(l, 'qtd')); return tr([h(n), reais(a), pc(total ? 100 * a / total : null), num(q), reais(div(a, q))], k); }))}</div></section>`;
-  return {html, graf: {metaMes: {meses: geral.meses, n: ultimo + 1, parcial: corrente}, pilha: {series, parcial: corrente, n: ultimo + 1}, ticket: {v: val.map((x, i) => i <= ultimo ? div(x, qtd[i]) : null), parcial: corrente}}};
+  return {html, graf: {evolucao: {series: evolucao, parcial: corrente}, metaMes: {meses: geral.meses, n: ultimo + 1, parcial: corrente}, pilha: {series, parcial: corrente, n: ultimo + 1}, ticket: {v: val.map((x, i) => i <= ultimo ? div(x, qtd[i]) : null), parcial: corrente}}};
 }
 
 export function telaDia({v, cal, uteisMes, hoje, nome, totais}) {

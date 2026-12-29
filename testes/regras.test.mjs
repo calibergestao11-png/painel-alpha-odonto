@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendario, comFerias, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, uteisAte, vazio, valorDigitado } from '../docs/regras.js';
+import { calendario, comFerias, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -59,3 +59,4 @@ test('meta por mês', () => {
   assert.deepEqual(q.meses.slice(0, 3), [{meta: null, valor: 150, deveria: null, pct: null, gap: null}, {meta: 140, valor: 140, deveria: 140, pct: 100, gap: 0}, {meta: 100, valor: 70, deveria: 50, pct: 70, gap: 20}]);
   assert.deepEqual([q.com, q.total.meta, q.total.valor, q.total.gap], [2, 240, 210, 20]); assert.equal(metaPorMes([l([1, 1, 1], [0, 0, 0], [0, 0, 0])]).total, null);
 });
+test('variação mês a mês', () => assert.deepEqual(variacoes([100, 150, 75, 0, 50]), [null, 50, -50, -100, null]));
