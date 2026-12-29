@@ -1,7 +1,7 @@
 // Dados públicos do projeto no Supabase (Settings > API Keys).
 // Use só a chave "publishable". NUNCA coloque aqui a chave "secret".
 export const SUPABASE_URL = 'https://kgznvbodlxhqicqfawzs.supabase.co';
-export const SUPABASE_CHAVE = '';
+export const SUPABASE_CHAVE = 'sb_publishable_9woClB2ihzV02Mm2zvrtkQ_jy1zvEPC';
 
 // Vendedor com total separado (total com e total sem). Basta o começo do nome.
 export const VENDEDOR_SEPARADO = 'Laurem';
