@@ -87,7 +87,7 @@ async function vendedoresDoAno(ano, hoje) {
 function feriadosDoAno(ano) {
   const fixos = R.feriados(ano, C.SEM_EXPEDIENTE), l = [];
   for (const f of base.folgas.feriados) { const data = f.dia.length === 5 ? `${ano}-${f.dia}` : f.dia;
-    if (f.fecha && data.startsWith(ano + '-') && !fixos[data]) l.push({data, nome: f.nome, fecha: true, chave: f.dia}); }
+    if (f.fecha && data.startsWith(ano + '-') && !fixos[data]) l.push({data, nome: f.nome, fecha: true, chave: f.dia, municipal: f.municipal}); }
   const valem = R.feriados(ano, extras());
   for (const data in fixos) l.push({data, nome: fixos[data], fecha: data in valem});
   return l.sort((a, b) => a.data.localeCompare(b.data));
@@ -197,12 +197,12 @@ function ligarFolgas(ano) {
     const j = base.folgas.ferias.find(f => f.ven === x.ven && f.de <= x.ate && f.ate >= x.de);
     if (j) return avisar(`${nome(x.ven)} já tem férias de ${dia(j.de)} a ${dia(j.ate)}. Remova esse período antes de cadastrar outro que coincida.`);
     gravar(ev.submitter, tab('ferias').insert(x), `Férias de ${nome(x.ven)} salvas: ${dia(x.de)} a ${dia(x.ate)}.`); };
-  $('#feriado').onsubmit = ev => { ev.preventDefault();
+  raiz.querySelectorAll('.feriado').forEach(q => { q.onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, d = c.data.value, n = c.nome.value.trim(), chave = c.repete.value ? d.slice(5) : d;
     if (!n) return avisar('Digite o nome do feriado.');
     const j = feriadosDoAno(+d.slice(0, 4)).find(f => f.data === d);
     if (j) return avisar(`${dia(d)} já está na lista: ${j.nome}.`);
-    gravar(ev.submitter, tab('feriados').insert({dia: chave, nome: n, fecha: true}), `${n} salvo em ${c.repete.value ? T.dm(d) + ', todo ano' : dia(d)}.`); };
+    gravar(ev.submitter, tab('feriados').insert({dia: chave, nome: n, fecha: true, municipal: !!q.dataset.municipal}), `${n} salvo em ${c.repete.value ? T.dm(d) + ', todo ano' : dia(d)}.`); }; });
   raiz.querySelectorAll('[data-ferias]').forEach(b => { const f = ferias[b.dataset.ferias];
     b.onclick = () => gravar(b, tab('ferias').delete().eq('ven', f.ven).eq('de', f.de), `Férias de ${f.nome} removidas.`); });
   raiz.querySelectorAll('[data-feriado]').forEach(b => { const f = feriados[b.dataset.feriado];

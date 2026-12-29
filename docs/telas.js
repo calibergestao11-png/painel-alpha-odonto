@@ -115,19 +115,24 @@ ${lista.map(([c, n]) => `<tr${ativos.has(c) ? '' : ' class="inativo" hidden'}><t
 <div class="acoes"><button class="forte">Salvar metas</button>${lista.some(([c]) => !ativos.has(c)) ? '<button type="button" id="todos">Mostrar os outros vendedores do cadastro</button>' : ''}</div></form></section>`};
 }
 
-/** feriados: [{data, nome, fecha, chave}] do ano, com chave só nos cadastrados; ferias: [{ven, de, ate, uteis}]. */
+/** feriados: [{data, nome, fecha, chave, municipal}] do ano, com chave só nos cadastrados; ferias: [{ven, de, ate, uteis}]. */
 export function telaFolgas({ano, falta, feriados, ferias, ativos, lista, sql}) {
   const data = d => `${dm(d)}/${d.slice(0, 4)}`, trava = falta ? ' disabled' : '';
   const op = l => l.map(([c, n]) => `<option value="${h(c)}">${h(n)}</option>`).join('');
   const outros = lista.filter(([c]) => !ativos.has(c));
+  const novo = mun => `<form class="novo feriado" data-municipal="${mun ? 1 : ''}"><label>Data<input type="date" name="data" min="2000-01-01" max="2099-12-31" required${trava}></label><label class="cresce">Nome<input name="nome" maxlength="60" placeholder="Ex.: ${mun ? 'Aniversário da cidade' : 'Carnaval'}" required${trava}></label>
+<label>Repete<select name="repete"${trava}><option value="">Só nesse ano</option><option value="1"${mun ? ' selected' : ''}>Todo ano</option></select></label><button class="forte"${trava}>Adicionar</button></form>`;
+  const linha = (f, i) => `<tr><td>${dm(f.data)} <small>${DS[R.semana(f.data)]}</small><td class="tx">${h(f.nome)}${f.chave?.length === 5 ? ' <small>todo ano</small>' : ''}
+<td>${f.chave ? 'Sim' : `<input type="checkbox" data-dia="${i}" aria-label="Fechado em ${dm(f.data)}, ${h(f.nome)}"${f.fecha ? ' checked' : ''}${trava}>`}<td>${f.chave ? `<button type="button" data-feriado="${i}" aria-label="Remover ${h(f.nome)}, ${dm(f.data)}">Remover</button>` : ''}</tr>`;
+  const quadro = mun => { const l = feriados.map((f, i) => !!f.municipal === mun ? linha(f, i) : '').join('');
+    return l && `<div class="rola"><table><thead><tr><th>Dia<th class="tx">Nome<th>Fechado<th></tr></thead><tbody>${l}</tbody></table></div>`; };
   return {graf: {}, html: `${falta ? `<p class="alerta"><b>Falta um passo:</b> para cadastrar, rode uma vez o arquivo <a href="${h(sql)}" target="_blank" rel="noopener">feriados_ferias.sql</a> no SQL Editor do Supabase e recarregue esta página.</p>` : ''}
 <p id="aviso" role="status" hidden></p><div class="grade folgas"><section class="card"><h2>Férias por vendedor em ${ano}</h2><p>Os dias de férias não contam como dias úteis do vendedor no ritmo, na meta diária e na projeção. A meta do mês não muda.</p>
 <form id="ferias" class="novo"><label class="cresce">Vendedor<select name="ven" required${trava}><option value="">Escolha</option>${op(lista.filter(([c]) => ativos.has(c)))}${outros.length ? `<optgroup label="Outros do cadastro">${op(outros)}</optgroup>` : ''}</select></label>
 <label>Início<input type="date" name="de" min="2000-01-01" max="2099-12-31" required${trava}></label><label>Fim<input type="date" name="ate" min="2000-01-01" max="2099-12-31" required${trava}></label><button class="forte"${trava}>Adicionar</button></form>
 ${ferias.length ? `<div class="rola"><table><thead><tr><th>Vendedor<th>Início<th>Fim<th>Dias úteis<th></tr></thead><tbody>${ferias.map((f, i) => `<tr><td>${h(f.nome)}<td>${data(f.de)}<td>${data(f.ate)}<td>${num(f.uteis)}<td><button type="button" data-ferias="${i}" aria-label="Remover férias de ${h(f.nome)}, ${periodo(f)}">Remover</button></tr>`).join('')}</tbody></table></div>` : '<p class="nada">Nenhum período de férias cadastrado neste ano.</p>'}</section>
-<section class="card"><h2>Feriados e dias sem expediente em ${ano}</h2><p>Os nacionais já vêm prontos. Desmarque <b>Fechado</b> se a empresa trabalhar no dia; vale só para ${ano}.</p>
-<form id="feriado" class="novo"><label>Data<input type="date" name="data" min="2000-01-01" max="2099-12-31" required${trava}></label><label class="cresce">Nome<input name="nome" maxlength="60" placeholder="Ex.: Carnaval" required${trava}></label>
-<label>Repete<select name="repete"${trava}><option value="">Só nesse ano</option><option value="1">Todo ano</option></select></label><button class="forte"${trava}>Adicionar</button></form>
-<div class="rola"><table><thead><tr><th>Dia<th class="tx">Nome<th>Fechado<th></tr></thead><tbody>${feriados.map((f, i) => `<tr><td>${dm(f.data)} <small>${DS[R.semana(f.data)]}</small><td class="tx">${h(f.nome)}${f.chave?.length === 5 ? ' <small>todo ano</small>' : ''}
-<td>${f.chave ? 'Sim' : `<input type="checkbox" data-dia="${i}" aria-label="Fechado em ${dm(f.data)}, ${h(f.nome)}"${f.fecha ? ' checked' : ''}${trava}>`}<td>${f.chave ? `<button type="button" data-feriado="${i}" aria-label="Remover ${h(f.nome)}, ${dm(f.data)}">Remover</button>` : ''}</tr>`).join('')}</tbody></table></div></section></div>`};
+<section class="card"><h2>Feriados municipais em ${ano}</h2><p>Digite aqui os feriados da cidade, como o aniversário do município e o padroeiro.</p>
+${novo(true)}${quadro(true) || '<p>Nenhum feriado municipal cadastrado neste ano.</p>'}</section>
+<section class="card larga"><h2>Feriados nacionais e outros dias sem expediente em ${ano}</h2><p>Os nacionais já vêm prontos. Desmarque <b>Fechado</b> se a empresa trabalhar no dia; vale só para ${ano}. Para Carnaval, Corpus Christi, feriado estadual ou recesso, adicione a data.</p>
+${novo(false)}${quadro(false)}</section></div>`};
 }

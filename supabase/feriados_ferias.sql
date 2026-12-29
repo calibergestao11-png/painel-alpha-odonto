@@ -6,7 +6,8 @@
 create table if not exists public.painel_feriados (
   dia text primary key check (dia ~ '^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'),
   nome text not null check (length(nome) between 1 and 60),
-  fecha boolean not null default true);
+  fecha boolean not null default true,
+  municipal boolean not null default false);
 create table if not exists public.painel_ferias (
   ven text not null, de date not null, ate date not null,
   primary key (ven, de), check (ate >= de and ate - de <= 366));
