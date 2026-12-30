@@ -57,3 +57,4 @@ a{color:var(--acento)}
 .folgas{align-items:start}.folgas td button{padding:3px 10px}.folgas input[type=checkbox],.curta input[type=checkbox]{width:18px;height:18px;accent-color:var(--acento)}:disabled{opacity:.55;cursor:default}
 @media(max-width:520px){.folgas td,.folgas th{white-space:normal;padding:8px 5px}.folgas td:first-child{min-width:62px}}
 form.filtro[hidden]{display:none}.carregando{opacity:.5}
+#aviso{position:sticky;top:8px;z-index:5;box-shadow:0 4px 16px #0006}#aviso.alerta{background:var(--sup2)}

@@ -145,6 +145,8 @@ export function semanasAcumuladas(linhas, sem) {
 
 /** Metas em que menos é melhor: bate quem fica no alvo ou abaixo, e o alvo pode ser zero. */
 export const menosMelhor = m => m?.origem === 'pendentes' || !!m?.menor;
+/** Meta de orçamentos pendentes cadastrada com outro resultado, em que mais é melhor: pelo nome, dá para saber que é engano. */
+export const eraPendentes = m => !menosMelhor(m) && /or[cç]amento.*(pendente|abert)/i.test(m.nome.normalize('NFC'));
 /** De onde vem o resultado de uma meta de comissão, e em que unidade. */
 export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], pendentes: ['Orçamentos pendentes', ''], manual: ['Digitado por mim', '']};
 

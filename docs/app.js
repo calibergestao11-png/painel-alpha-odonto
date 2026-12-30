@@ -111,6 +111,8 @@ async function comissoes({ano, mes, mesN, hoje}) {
   let metas = [], linhas = [], regras = [], falta = false; const doMes = q => q.eq('mes', mes);
   try { [metas, linhas, regras] = await Promise.all([ler('comissao_metas', ['nome']), ler('comissoes', ['ven', 'meta'], doMes), ler('comissao_regras', ['mes', 'ven'], q => q.lte('mes', mes))]); }
   catch (e) { if (!semTabela(e)) throw e; falta = true; }
+  // Corrige aqui e grava na próxima vez que ele salvar.
+  const corrigidas = metas.filter(R.eraPendentes); for (const m of corrigidas) m.origem = 'pendentes';
   // Clientes novos: nulo enquanto a tabela não existe ou nunca foi carregada.
   const novos = await ler('novos', ['mes', 'ven'], q => q.gte('mes', `${ano - 1}-01`)).catch(e => { if (!semTabela(e)) throw e; return []; });
   const clientes = new Map(novos.filter(r => r.mes === mes).map(r => [r.ven, r]));
@@ -129,7 +131,7 @@ async function comissoes({ano, mes, mesN, hoje}) {
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
     const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, porId.get(l.meta).origem, mes > atual ? {...y, pend: null} : y, metaMes[c], R.menosMelhor(porId.get(l.meta))), fixado: n(l.alvo)}));
     v.set(c, {itens, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
-  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), desatualizado: metas.some(m => !('menor' in m)), sqlNovo: SQL_TABELAS.replace('criar_tabelas', 'comissao_atualizacao'), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, corrigidas, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), desatualizado: metas.some(m => !('menor' in m)), sqlNovo: SQL_TABELAS.replace('criar_tabelas', 'comissao_atualizacao'), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
     anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
 
@@ -256,7 +258,7 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
   recado = ok; mostrar();
 }
 
-function ligarComissao({mes, semanas, comEscolha, desatualizado, metas, v, equipe, anterior}) {
+function ligarComissao({mes, semanas, comEscolha, desatualizado, corrigidas, metas, v, equipe, anterior}) {
   const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,125 ou 166.000,00. Percentuais vão até três casas. O alvo só pode ser zero nas metas em que menos é melhor, e a meta semanal precisa de ao menos uma semana marcada.';
   const semanal = id => metas.find(m => m.id === id).origem === 'semanas';
   let zero = ''; // meta em que o alvo zero foi recusado
@@ -286,7 +288,8 @@ function ligarComissao({mes, semanas, comEscolha, desatualizado, metas, v, equip
     return !r.error && r.data.some(g => { const e = l.find(x => x.ven === g.ven && x.meta === g.meta); return e && pcts.some(k => +g[k] !== +e[k]); }) ? {error: {code: 'CASAS'}} : r; };
   // Sem a coluna das semanas no banco, o resto continua salvando; só a escolha de semanas depende dela.
   const subir = async ({regras, itens}) => { if (!comEscolha && itens.every(i => !i.semanas)) itens = itens.map(({semanas, ...i}) => i);
-     const r = await guardar('comissao_regras', regras, ['basica', 'limite']);
+    for (const m of corrigidas) await tab('comissao_metas').update({origem: 'pendentes'}).eq('id', m.id); // sem a atualização, o banco recusa, e o resto continua salvando
+    const r = await guardar('comissao_regras', regras, ['basica', 'limite']);
     return r.error || !itens.length ? r : guardar('comissoes', itens, ['peso']); };
   const depois = async (primeiro, d) => { const r = await primeiro; return r.error ? r : subir(d); };
   $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };

@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, percentualDigitado, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, percentualDigitado, eraPendentes, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -119,4 +119,10 @@ test('orçamentos pendentes: menos é melhor, e o alvo pode ser zero', () => {
 test('os pesos podem passar do limite, e a comissão para nele', () => {
   const i = apurar({alvo: 1, peso: .7, resultado: 1}, 'manual', {}), r = comissaoDe(200000, 100000, {basica: 0, limite: 1}, [i, i]);
   assert.deepEqual([r.pesos, r.batido, r.vAdicional], [1.4, 1, 2000]);
+});
+
+test('reconhece a meta de orçamentos pendentes pelo nome', () => {
+  const m = (nome, origem, menor) => eraPendentes({nome, origem, menor});
+  assert.deepEqual([m('Orçamentos Pendentes', 'manual'), m('Orc\u0327amentos  pendentes', 'faturamento'), m('ORCAMENTO EM ABERTO', 'pedidos', false)], [true, true, true]);
+  assert.deepEqual([m('Orçamentos Pendentes', 'pendentes'), m('Orçamentos Pendentes', 'manual', true), m('Orçamentos feitos', 'manual'), m('Ligações', 'manual')], [false, false, false, false]);
 });
