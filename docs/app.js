@@ -5,8 +5,8 @@ import { desenhar } from './graficos.js';
 
 const raiz = document.getElementById('raiz'), {h} = T, $ = s => raiz.querySelector(s);
 const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas', folgas: 'Feriados e férias', comissao: 'Comissionamento'};
-const FUTURO = ['metas', 'folgas']; // abas de cadastro: por ano, e vão até o ano que vem
-const SO_EDITA = [...FUTURO, 'comissao']; // abas que o login de consulta não vê
+const POR_ANO = ['metas', 'folgas']; // abas de cadastro sem mês
+const SO_EDITA = [...POR_ANO, 'comissao']; // abas de cadastro: vão até o fim do ano que vem, e o login de consulta não vê
 const SQL_TABELAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/criar_tabelas.sql';
 const cuiaba = (d, o) => d.toLocaleString('sv-SE', {timeZone: 'America/Cuiaba', ...o});
 const hojeAgora = () => cuiaba(new Date()).slice(0, 10);
@@ -69,9 +69,9 @@ function doAno(ano) {
 // ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês/período)
 function estado() {
   const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) && (base.edita || !SO_EDITA.includes(a)) ? a : 'mes';
-  const ano = Math.min(+hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
+  const adiante = SO_EDITA.includes(aba), ultimo = +hoje.slice(0, 4) + (adiante ? 1 : 0), ano = Math.min(ultimo, Math.max(2000, +y || +hoje.slice(0, 4)));
   let mes = `${ano}-${String(Math.min(12, Math.max(1, +m || +hoje.slice(5, 7)))).padStart(2, '0')}`;
-  if (mes > hoje.slice(0, 7)) mes = hoje.slice(0, 7);
+  if (!adiante && (+y > ultimo || mes > hoje.slice(0, 7))) mes = hoje.slice(0, 7);
   const periodo = R.lerPeriodo(mes, p);
   return {aba, ano, mes, mesN: +mes.slice(5), hoje, periodo, p: periodo ? p : ''};
 }
@@ -115,15 +115,18 @@ async function comissoes({ano, mes, mesN, hoje}) {
   for (const r of vendas) if (r.dia.startsWith(mes)) { const y = de(r.ven); y.valor += +r.valor; y.qtd += r.qtd; y.dias[r.dia] = {valor: +r.valor}; }
   for (const o of orcs) if (o.mes.startsWith(mes)) de(o.ven).pend += o.pendentes;
   const cal = R.calendario(mes, hoje, extras()), origem = new Map(metas.map(m => [m.id, m.origem])), regra = new Map(regras.map(r => [r.ven, r])), /* fica a mais recente até este mês */ metaMes = base.metas[mes] ?? {}, n = q => q === null ? null : +q;
-  const comVenda = [...x].filter(([c, y]) => y.qtd > 0 && c !== '').map(([c]) => c), ant = mesAnterior(mes), v = new Map();
-  const quem = [...new Set([...comVenda, ...linhas.map(l => l.ven)])].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
+  const comVenda = [...x].filter(([c, y]) => y.qtd > 0 && c !== '').map(([c]) => c), ant = mesAnterior(mes), v = new Map(), atual = hoje.slice(0, 7), doAnoTodo = await vendedoresDoAno(ano, hoje);
+  // Mês em andamento ou que ainda vai começar: entra também quem tem meta nele; sem metas, quem tinha no mês anterior.
+  const equipe = mes < atual ? comVenda : [...new Set([...comVenda, ...Object.keys(base.metas[mes] ?? base.metas[ant] ?? {})])];
+  if (!equipe.length && mes >= atual) equipe.push(...doAnoTodo.ativos);
+  const quem = [...new Set([...equipe, ...linhas.map(l => l.ven)])].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
   for (const c of quem) { const y = R.indicadores(de(c), cal), r = regra.get(c);
     y.semanasDoMes = cal.semanas.length;
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
     const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, origem.get(l.meta), y, metaMes[c]), fixado: n(l.alvo), semanas: y.semanas}));
     v.set(c, {itens, semanas: y.semanas?.total ?? cal.semanas.length, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
-  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === hoje.slice(0, 7), semanasDoMes: cal.semanas.length, metas, comVenda, metaMes, nome, totais, v,
-    anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...await vendedoresDoAno(ano, hoje)};
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanasDoMes: cal.semanas.length, metas, equipe, metaMes, nome, totais, v,
+    anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
 
 async function montar(e, avisos) {
@@ -184,8 +187,8 @@ async function mostrar() {
     const tela = await montar(e, avisos);
     if (n !== pedido) return; // outra aba foi aberta enquanto esta carregava
     if (Date.now() - Date.parse(base.carga.gravada_em) > 36 * 36e5) avisos.unshift('Os dados estão há mais de um dia sem atualizar.' + (base.edita ? ' No GitHub, abra Actions > Atualizar painel e veja o último resultado.' : ''));
-    const anos = []; for (let a = +hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
-    const semMes = aba === 'ano' || FUTURO.includes(aba), em = base.carga.origem_em, datas = COM_PERIODO.includes(aba);
+    const anos = []; for (let a = +hoje.slice(0, 4) + (SO_EDITA.includes(aba) ? 1 : 0); a >= Math.min(base.carga.primeiro_ano, ano); a--) anos.push(a);
+    const semMes = aba === 'ano' || POR_ANO.includes(aba), em = base.carga.origem_em, datas = COM_PERIODO.includes(aba);
     const dias = datas ? Object.keys(R.calendario(mes, hoje, {}).dias) : [], op = sel => dias.map(d => `<option value="${d.slice(8)}"${d === sel ? ' selected' : ''}>${T.diaSemana(d)}</option>`).join('');
     raiz.innerHTML = `<header><img src="logo.png" alt="Alpha Odonto"><div><h1>Controladoria Comercial</h1><p>${semMes ? ano : `${T.MESES[mesN - 1]} de ${ano}${datas && p ? `, de ${T.dm(e.periodo.de)} a ${T.dm(e.periodo.ate)}` : ''}`} · dados do ERP de ${em ? `${T.dm(em)}/${em.slice(0, 4)} ${em.slice(11, 16)}` : 'data desconhecida'}</p></div>
 <form class="filtro"><label>Ano<select id="ano">${anos.map(a => `<option${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
@@ -249,7 +252,7 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
   recado = ok; mostrar();
 }
 
-function ligarComissao({mes, semanasDoMes, metas, v, comVenda, anterior}) {
+function ligarComissao({mes, semanasDoMes, metas, v, equipe, anterior}) {
   const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,20 ou 166.000,00. O alvo não pode ser zero.';
   const semanal = id => metas.find(m => m.id === id).origem === 'semanas', maximo = i => i.peso * (semanal(i.meta) ? v.get(i.ven)?.semanas ?? semanasDoMes : 1);
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
@@ -275,7 +278,7 @@ function ligarComissao({mes, semanasDoMes, metas, v, comVenda, anterior}) {
   $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };
   $('#lancar').onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, r = campos(ev.target); if (!r) return avisar(ERRO);
-    const meta = +c.meta.value, vens = (c.ven.value === '*' ? comVenda : [c.ven.value]).filter(q => !v.get(q)?.itens.some(i => i.meta === meta));
+    const meta = +c.meta.value, vens = (c.ven.value === '*' ? equipe : [c.ven.value]).filter(q => !v.get(q)?.itens.some(i => i.meta === meta));
     if (!vens.length) return avisar(c.ven.value === '*' ? 'Todos já têm essa meta neste mês. Altere na tabela.' : `${nome(c.ven.value)} já tem essa meta neste mês. Altere na tabela.`);
     const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, ...r, ...(semanal(meta) && {alvo: null})})));
     if (d) gravar(ev.submitter, subir(d), `Meta ${metas.find(m => m.id === meta).nome} adicionada para ${d.itens.filter(i => i.meta === meta && vens.includes(i.ven)).map(i => nome(i.ven)).join(', ')}.`); };
