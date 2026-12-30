@@ -138,46 +138,30 @@ def main():
     def q(sql, args=None):
         c.execute(sql, args)
         return c.fetchall()
-    cols = q("""SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'erp_fcfo' ORDER BY ORDINAL_POSITION""")
-    print("colunas:", " ".join(f"{n}:{t}" for n, t in cols))
-    vale = "FROM erp_fcfo f WHERE CODEMPRESA = 1 AND _removido_em IS NULL"
-    # Clientes pela primeira venda, para medir o preenchimento em quem interessa.
-    PRIM = """(SELECT m.CODCFO, MIN(m.DATAEMISSAO) d FROM erp_tmov m WHERE CODEMPRESA=1 AND _removido_em IS NULL AND COALESCE(STATUS,'') <> 'C'
-               AND CODTMV IN ('2.2.01','2.2.04') AND DATAEMISSAO IS NOT NULL AND CODCFO IS NOT NULL GROUP BY 1)"""
-    total = q(f"SELECT COUNT(*) FROM {PRIM} p")[0][0]
-    print("venda sem cliente:", faixa(q(f"SELECT COUNT(*) FROM erp_tmov WHERE {ATIVO} AND CODTMV IN %s AND COALESCE(CODCFO,'')=''", [EMPRESA, VENDA])[0][0], total))
-    novos = q(f"SELECT COUNT(*) FROM {PRIM} p JOIN erp_fcfo f USING (CODCFO) WHERE d >= '2026-01-01' AND f.CODEMPRESA=1 AND f._removido_em IS NULL")[0][0]
-    print("tem primeira venda em 2026:", bool(novos), "| primeira venda em 2026 sobre todos:", faixa(novos, total))
-    print("meses de 2026 com cliente de primeira venda:", q(f"SELECT COUNT(DISTINCT MONTH(d)) FROM {PRIM} p WHERE d >= '2026-01-01'")[0][0], "de 12")
-    todos = q("SELECT COUNT(*) " + vale)[0][0]
-    for n, t in cols:
-        if t in ("date", "datetime", "timestamp"):
-            f, dist = q(f"SELECT COUNT(`{n}`), COUNT(DISTINCT DATE(`{n}`)) {vale}")[0]
-            top = q(f"SELECT COUNT(*) x {vale} AND `{n}` IS NOT NULL GROUP BY DATE(`{n}`) ORDER BY x DESC LIMIT 1")
-            m = q(f"SELECT COUNT(DISTINCT MONTH(`{n}`)) {vale} AND `{n}` >= '2026-01-01' AND `{n}` < '2027-01-01'")[0][0]
-            j = f"FROM {PRIM} p JOIN erp_fcfo f USING (CODCFO) WHERE d >= '2026-01-01' AND f.CODEMPRESA=1 AND f._removido_em IS NULL"
-            r = q(f"SELECT SUM(`{n}` IS NOT NULL), SUM(DATE(`{n}`) <= DATE(d)), SUM(DATE(`{n}`) BETWEEN DATE(d) - INTERVAL 31 DAY AND DATE(d)) {j}")[0]
-            print(f"DATA {n}: preenchida {faixa(f, todos)}; varia {'sim' if dist > 100 else 'pouco'}; dia mais repetido {faixa(top[0][0], f) if top else '-'}; meses de 2026: {m}; "
-                  f"nos novos de 2026: preenchida {faixa(r[0], novos)}, até a 1a venda {faixa(r[1], novos)}, até 31 dias antes {faixa(r[2], novos)}")
-        elif any(p in n.upper() for p in ("VEN", "USU", "REPR", "CRIA", "CAD", "INC", "TIPO", "PAGREC", "CLASS", "ATIV")):
-            f, dist = q(f"SELECT SUM(COALESCE(TRIM(`{n}`),'')<>''), COUNT(DISTINCT `{n}`) {vale}")[0]
-            v = q(f"SELECT COUNT(*) {vale} AND `{n}` IN (SELECT CODVEN FROM erp_tvendedor WHERE CODEMPRESA=1)")[0][0]
-            j = f"FROM {PRIM} p JOIN erp_fcfo f USING (CODCFO) WHERE d >= '2026-01-01' AND f.CODEMPRESA=1 AND f._removido_em IS NULL"
-            nv = q(f"SELECT SUM(COALESCE(TRIM(f.`{n}`),'')<>'') {j}")[0][0]
-            ig = q(f"""SELECT COUNT(DISTINCT p.CODCFO) FROM {PRIM} p JOIN erp_fcfo f USING (CODCFO) JOIN erp_tmov m ON m.CODCFO=p.CODCFO AND m.DATAEMISSAO=p.d AND m.CODEMPRESA=1 AND m.CODTMV='2.2.04'
-                      WHERE p.d >= '2026-01-01' AND f.CODEMPRESA=1 AND f._removido_em IS NULL AND m.CODVEN1=f.`{n}`""")[0][0]
-            print(f"CAMPO {n}: preenchido {faixa(f, todos)}; valores diferentes {'1' if dist == 1 else '2-20' if dist <= 20 else '>20'}; é código de vendedor {faixa(v, f)}; nos novos de 2026: preenchido {faixa(nv, novos)}, igual ao vendedor da 1a venda {faixa(ig, novos)}")
-    if any(n == "DATACRIACAO" for n, _ in cols):
-        base = "FROM erp_fcfo f WHERE f.CODEMPRESA=1 AND f._removido_em IS NULL AND f.DATACRIACAO >= '2026-01-01'"
-        v = "m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.CODTMV IN ('2.2.01','2.2.04') AND m.CODCFO=f.CODCFO"
-        n26 = q(f"SELECT COUNT(*) {base}")[0][0]
-        mm = q(f"SELECT COUNT(*) {base} AND EXISTS (SELECT 1 FROM erp_tmov m WHERE {v} AND DATE_FORMAT(m.DATAEMISSAO,'%Y-%m')=DATE_FORMAT(f.DATACRIACAO,'%Y-%m'))")[0][0]
-        an = q(f"SELECT COUNT(*) {base} AND EXISTS (SELECT 1 FROM erp_tmov m WHERE {v} AND DATE(m.DATAEMISSAO)<DATE(f.DATACRIACAO))")[0][0]
-        md = q(f"SELECT COUNT(*) FROM (SELECT f.CODCFO FROM erp_fcfo f JOIN erp_tmov m ON {v} WHERE f.CODEMPRESA=1 AND f._removido_em IS NULL AND f.DATACRIACAO >= '2026-01-01' AND DATE_FORMAT(m.DATAEMISSAO,'%Y-%m')=DATE_FORMAT(f.DATACRIACAO,'%Y-%m') GROUP BY 1 HAVING COUNT(DISTINCT m.CODVEN1)>1) z")[0][0]
-        top = q(f"SELECT COUNT(*) x {base} GROUP BY DATE(f.DATACRIACAO) ORDER BY x DESC LIMIT 1")
-        print("cadastrados em 2026: compraram no mesmo mês", faixa(mm, n26), "| compra antes do cadastro", faixa(an, n26), "| mais de uma vendedora no mês", faixa(md, mm), "| maior dia", faixa(top[0][0], n26) if top else "-")
-    tabs = q("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND (TABLE_NAME LIKE '%fcfo%' OR TABLE_NAME LIKE '%log%' OR TABLE_NAME LIKE '%usuario%' OR TABLE_NAME LIKE '%vendedor%')")
-    print("tabelas:", " ".join(x[0] for x in tabs))
+    for t in ("erp_gusuarios", "erp_tvendedor", "erp_tvendedorcompl", "erp_fcfocompl", "erp_fcfohist", "erp_glogsistema"):
+        print("colunas", t, " ".join(x[0] for x in q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION", [t])))
+    cli = q("SELECT CODCFO, DATE(DATACRIACAO), COALESCE(TRIM(CREDITO_USUARIO),''), COALESCE(CODVENULTMOV,''), COALESCE(TIPO,'') FROM erp_fcfo WHERE CODEMPRESA=1 AND _removido_em IS NULL AND DATACRIACAO >= '2026-01-01'")
+    mov = q("SELECT m.CODCFO, DATE(m.DATAEMISSAO), m.CODTMV, COALESCE(m.CODVEN1,'') FROM erp_tmov m JOIN erp_fcfo f ON f.CODCFO=m.CODCFO AND f.CODEMPRESA=1 AND f._removido_em IS NULL AND f.DATACRIACAO>='2026-01-01' WHERE m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.DATAEMISSAO IS NOT NULL ORDER BY m.DATAEMISSAO, m.IDMOV")
+    from collections import Counter, defaultdict
+    por, vend = defaultdict(list), dict(q("SELECT CODVEN, TRIM(NOME) FROM erp_tvendedor WHERE CODEMPRESA=1"))
+    for c, d, t, v in mov:
+        por[c].append((d, t, v))
+    n = len(cli)
+    print("tipos de cliente entre os novos:", sorted(Counter(faixa(k, n) for k in Counter(x[4] for x in cli).values()).items()))
+    qq = [(c, d, u, por[c]) for c, d, u, _, _ in cli]
+    print("com venda ou orçamento/pedido com vendedor, em qualquer data:", faixa(sum(any(t in ("2.2.04", "2.1.03", "2.1.01") and v for _, t, v in m) for *_, m in qq), n))
+    print("idem no mês do cadastro:", faixa(sum(any(t in ("2.2.04", "2.1.03", "2.1.01") and v and str(x)[:7] == str(d)[:7] for x, t, v in m) for _, d, _, m in qq), n))
+    print("sem nenhum movimento:", faixa(sum(not m for *_, m in qq), n))
+    print("só com movimento de compra (fornecedor):", faixa(sum(bool(m) and all(t.startswith("1.") for _, t, _ in m) for *_, m in qq), n))
+    dom = defaultdict(Counter)
+    for _, _, u, m in qq:
+        v = next((v for _, t, v in m if t == "2.2.04"), None)
+        if v:
+            dom[u][v] += 1
+    for k, (u, ct) in enumerate(sorted(dom.items(), key=lambda x: -sum(x[1].values()))):
+        s_ = sum(ct.values()); prim = vend.get(ct.most_common(1)[0][0]) or "?"
+        print(f"usuário {k + 1}: parte dos novos {faixa(s_, n)}; vendedor mais comum {faixa(ct.most_common(1)[0][1], s_)}; nome parecido com o vendedor: {u[:4].lower() == prim[:4].lower() and bool(u)}; vazio: {not u}")
+    print("mesmo vendedor no 1o movimento e na 1a venda:", faixa(sum(1 for *_, m in qq if (a := next((v for _, t, v in m if t in ("2.2.04", "2.1.03", "2.1.01") and v), None)) and a == next((v for _, t, v in m if t == "2.2.04"), None)), sum(any(t == "2.2.04" for _, t, _ in m) for *_, m in qq)))
     con.close()
 
 
