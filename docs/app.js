@@ -129,7 +129,7 @@ async function comissoes({ano, mes, mesN, hoje}) {
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
     const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, porId.get(l.meta).origem, mes > atual ? {...y, pend: null} : y, metaMes[c], R.menosMelhor(porId.get(l.meta))), fixado: n(l.alvo)}));
     v.set(c, {itens, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
-  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), desatualizado: metas.some(m => !('menor' in m)), sqlNovo: SQL_TABELAS.replace('criar_tabelas', 'comissao_atualizacao'), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
     anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
 
@@ -256,22 +256,26 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
   recado = ok; mostrar();
 }
 
-function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
+function ligarComissao({mes, semanas, comEscolha, desatualizado, metas, v, equipe, anterior}) {
   const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,125 ou 166.000,00. Percentuais vão até três casas. O alvo só pode ser zero nas metas em que menos é melhor, e a meta semanal precisa de ao menos uma semana marcada.';
   const semanal = id => metas.find(m => m.id === id).origem === 'semanas';
+  let zero = ''; // meta em que o alvo zero foi recusado
+  const erro = () => !zero ? ERRO : desatualizado ? 'Nada foi salvo: para aceitar alvo 0, o banco do painel precisa da última atualização. Rode no Supabase o SQL indicado no aviso acima e recarregue esta página.'
+    : `Nada foi salvo: “${zero}” está cadastrada como quanto mais, melhor, e por isso não aceita alvo 0. Cadastre-a de novo, com outro nome, escolhendo “o alvo ou menos”.`;
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
   const campos = q => { const r = {}; let ruim = false; const caixas = [...q.querySelectorAll('[data-semana]')], marcadas = caixas.filter(c => c.checked && !c.closest('[hidden]'));
     if (caixas.length && !caixas[0].closest('[hidden]')) { r.semanas = marcadas.length === caixas.length ? null : marcadas.map(c => +c.dataset.semana);
       ruim = !marcadas.length; caixas.forEach(c => c.toggleAttribute('aria-invalid', ruim)); }
     for (const c of q.querySelectorAll('input:not([data-semana])')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const pct = c.name !== 'alvo' && c.name !== 'resultado', n = (pct ? R.percentualDigitado : R.numeroDigitado)(c.value);
       const mau = Number.isNaN(n) || (pct && (n === null || n > 100)) || (c.name === 'alvo' && n === 0 && !R.menosMelhor(metas.find(m => m.id === +(q.dataset.meta ?? q.elements.meta.value))));
+      if (c.name === 'alvo' && n === 0 && mau) zero = metas.find(m => m.id === +(q.dataset.meta ?? q.elements.meta.value))?.nome ?? '';
       c.toggleAttribute('aria-invalid', mau); ruim ||= mau; r[c.name] = n; }
     return ruim ? null : r; };
   /** Tudo o que está na tela vai junto em qualquer gravação, para não perder o que foi digitado. novos: linhas a incluir; menos: linha que sai. */
-  const daTela = (novos = [], menos) => {
+  const daTela = (novos = [], menos) => { zero = '';
     const lidas = (s, f) => [...raiz.querySelectorAll(s)].filter(q => q !== menos).map(q => { const r = campos(q); return r && {mes, ...f(q), ...r}; });
     const regras = lidas('[data-regra]', q => ({ven: q.dataset.regra})), itens = lidas('#comissoes [data-meta]', q => ({ven: q.dataset.ven, meta: +q.dataset.meta, alvo: null, resultado: null, semanas: null}));
-    if ([...regras, ...itens].includes(null)) { avisar(ERRO); return null; }
+    if ([...regras, ...itens].includes(null)) { avisar(erro()); return null; }
     const fora = novos.length === 1 && regras.find(r => r.ven === novos[0].ven && !r.concorre);
     if (fora) { avisar(`${nome(fora.ven)} não concorre ao adicional. Marque “Concorre ao adicional” antes de escolher metas.`); return null; }
     itens.push(...novos.filter(i => !regras.some(r => r.ven === i.ven && !r.concorre)));
@@ -287,7 +291,7 @@ function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
   const depois = async (primeiro, d) => { const r = await primeiro; return r.error ? r : subir(d); };
   $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };
   $('#lancar').onsubmit = ev => { ev.preventDefault();
-    const c = ev.target.elements, r = campos(ev.target); if (!r) return avisar(ERRO);
+    zero = ''; const c = ev.target.elements, r = campos(ev.target); if (!r) return avisar(erro());
     const meta = +c.meta.value, vens = (c.ven.value === '*' ? equipe : [c.ven.value]).filter(q => !v.get(q)?.itens.some(i => i.meta === meta));
     if (!vens.length) return avisar(c.ven.value === '*' ? 'Todos já têm essa meta neste mês. Altere na tabela.' : `${nome(c.ven.value)} já tem essa meta neste mês. Altere na tabela.`);
     const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, semanas: null, ...r, ...(semanal(meta) && {alvo: null})})));
