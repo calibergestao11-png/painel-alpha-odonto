@@ -182,7 +182,7 @@ async function mostrar() {
 <form class="filtro"><label>Ano<select id="ano">${anos.map(a => `<option${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
 ${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}
 ${datas ? `<label>De<select id="de">${op(e.periodo?.de ?? dias[0])}</select></label><label>Até<select id="ate">${op(e.periodo?.ate ?? dias.at(-1))}</select></label>${p ? '<button id="inteiro" type="button">Mês inteiro</button>' : ''}` : ''}</form>
-<button id="tema" type="button"></button><button id="sair" type="button">Sair</button></header>
+<button id="tema" type="button"></button><button id="sair" type="button">Sair</button><figure><img src="caliber.png" alt="Cáliber"><figcaption>Desenvolvido por Cáliber</figcaption></figure></header>
 <nav aria-label="Visões">${Object.entries(ABAS).filter(([k]) => base.edita || !SO_EDITA.includes(k)).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
 <main>${avisos.map(a => `<p class="alerta"><b>Atenção:</b> ${h(a)}</p>`).join('')}${tela ? tela.html : '<section class="card"><h2>Nenhuma venda no período</h2><p>Escolha outro mês ou ano.</p></section>'}</main>`;
     ligar(e);

@@ -5,6 +5,7 @@ body{margin:0;background:var(--plano);color:var(--tx);font:15px/1.45 system-ui,-
 #raiz>header,#raiz>nav,#raiz>main{max-width:1720px;margin:0 auto;padding:0 20px}
 #raiz>header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding-top:20px}
 header>div{flex:1;min-width:200px;align-self:center}header img{height:72px}
+figure{margin:0 0 0 8px;align-self:center;text-align:center}figure img{height:60px!important;margin:0 auto 3px}figcaption{font-size:11px;color:var(--tx2);white-space:nowrap}
 header img,.caixa img{background:#fff;border-radius:8px;display:block}
 h1{font-size:22px;margin:0}h2{font-size:15px;margin:0;font-weight:600}p{margin:4px 0 0;color:var(--tx2);font-size:13px}
 .filtro{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.filtro label{display:grid;font-size:12px;color:var(--tx2)}
@@ -43,7 +44,7 @@ tr:first-child th:first-child,td:first-child{position:sticky;left:0;z-index:1}th
 #raiz>.caixa{max-width:380px;margin:12vh auto;background:var(--sup);border:1px solid var(--borda);border-radius:8px;padding:28px;display:block}
 .caixa img{height:130px;margin:0 auto 16px}.caixa form{display:grid;gap:10px;margin-top:16px}.caixa p{font-size:15px}
 @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grade,.meta{grid-template-columns:1fr}.cal{grid-template-columns:repeat(3,1fr)}.cal>div:first-child{grid-column:1/-1}}
-@media(max-width:520px){.kpis{grid-template-columns:1fr 1fr}.kpis .card{padding:12px}.kpis b{font-size:16px}header img{height:56px}td:first-child{white-space:normal;min-width:96px}}
+@media(max-width:520px){.kpis{grid-template-columns:1fr 1fr}.kpis .card{padding:12px}.kpis b{font-size:16px}header img{height:56px}header>div{min-width:130px}figure{order:-1;margin:0}header>img{order:-2}header>div{order:-2}figure img{height:44px!important}figcaption{white-space:normal;max-width:84px;line-height:1.2}h1{font-size:18px}td:first-child{white-space:normal;min-width:96px}}
 #comissoes{display:grid;gap:12px;min-width:0}#comissoes>*{min-width:0}
 .metas input{width:92px;text-align:right;padding:6px 8px}.metas td{padding:5px 4px}.metas td:first-child{padding-left:10px}
 .curta input[name=peso],.curta input[name=basica],.curta input[name=limite]{width:64px}.novo input[size]{width:auto}
