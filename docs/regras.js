@@ -179,14 +179,6 @@ export function margem(l) {
   const fat = soma(l.map(x => +x.faturado));
   return fat > 0 ? Math.round(1e4 * (fat - soma(l.map(x => +x.custo))) / fat) / 100 : null; // duas casas, como na tela
 }
-/** Os n meses que terminam em `ate`, do mais antigo ao mais novo. */
-export function ultimosMeses(ate, n) {
-  const l = [ate];
-  while (l.length < n) l.unshift(somaDias(l[0] + '-01', -1).slice(0, 7));
-  return l;
-}
-/** Margem de cada mês e do período. A do período é o lucro somado sobre o faturamento somado, não a média dos meses. */
-export const margens = (l, meses) => ({meses: meses.map(m => margem(l.filter(x => x.mes === m))), periodo: margem(l.filter(x => meses.includes(x.mes)))});
 /** Parte do faturamento, em %, que ficou fora da margem por não ter custo. */
 export function foraDaMargem(l) {
   const s = k => soma(l.map(x => +x[k])), tudo = s('faturado') + s('sem_custo');
