@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apurar, calendario, comFerias, comissaoDe, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -81,4 +81,10 @@ test('semanas batidas', () => {
 const x = {semanas: {batidas: [1, 2, 4], total: 5}}, i = apurar({alvo: null, peso: .1}, 'semanas', x), f = {basica: 0, limite: 1};
   assert.deepEqual([i.resultado, i.pct, comissaoDe(200000, 150000, f, [i]).pesos, comissaoDe(200000, 150000, f, [i]).total], [3, 60, .5, 600]);
   assert.equal(comissaoDe(200000, 250000, f, [i]).total, 0); assert.equal(apurar({alvo: null, peso: .1}, 'semanas', {semanas: null, semanasDoMes: 5}).maximo, .5);
+});
+test('ano contra ano', () => {
+  const r = contraAnoAnterior([110, 90, 50], [100, 100, 0, 70]);
+  assert.deepEqual(r.meses.map(x => [x.antes, x.dif]), [[100, 10], [100, -10], [null, null]]); perto(r.meses[0].pct, 10);
+  assert.deepEqual([r.com, r.total.antes, r.total.atual, r.total.pct], [[0, 1], 200, 200, 0]); assert.equal(contraAnoAnterior([5], [0]).total, null);
+  assert.equal(variacoes([50, 100], 200)[0], -75);
 });

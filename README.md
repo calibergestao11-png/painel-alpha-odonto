@@ -49,6 +49,7 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 - Datas dentro do mês (Visão mês e Visão diária): tudo passa a valer só para o período, e a meta é a do mês proporcional aos dias úteis escolhidos.
 - Comissionamento (só login completo): a comissão básica é um % do faturamento do vendedor. Quem bate a meta de faturamento da aba Metas libera o adicional, que soma os pesos das metas batidas, até o limite (1% por padrão, editável por mês). Quem está desmarcado em “Concorre ao adicional” só recebe a básica. O faturamento segue a regra do Realizado.
 - Semanas batidas: conta as semanas em que o vendedor alcançou a meta da própria semana (a do mês proporcional aos dias úteis dele nela). Cada semana batida paga o peso, e o limite considera todas as semanas do mês.
+- Ano contra ano: cada mês contra o mesmo mês do ano anterior. O mês em andamento e o acumulado vão até o mesmo dia nos dois anos (o último com vendas carregadas).
 - Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
 
 Tipos de movimento e status ficam no começo de `sincronizar/sincronizar.py`. O vendedor com total separado fica em `docs/config.js`.

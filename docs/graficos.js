@@ -77,6 +77,16 @@ const desenhos = {
       const l = document.createElement('p'); l.textContent = `Linha tracejada: ${ref.nome.toLowerCase()}, ${reais(ref.v)}.`; g.append(l); }
     valores.forEach((v, i) => a.alvo(i, nomes[i] + '\n' + reais(v) + (ref ? `\n${ref.nome}: ${reais(ref.v)}` : '')));
   },
+  yoy(g) {
+    const {meses, ano, parcial} = D.yoy, leg = document.createElement('div'); leg.className = 'leg';
+    leg.innerHTML = `<span><i style="background:var(--eixo)"></i>${ano - 1}</span><span><i style="background:var(--s1)"></i>${ano}</span>`; g.append(leg);
+    const todos = meses.flatMap(x => [x.antes ?? 0, x.atual]), a = eixo(g, 12, Math.min(...todos), Math.max(...todos)), w = Math.min(20, a.banda * .36), sinal = v => { const q = Math.round(v * 10) / 10 || 0; return (q > 0 ? '+' : q < 0 ? '−' : '') + pc(Math.abs(q)); };
+    M.forEach((m, i) => { a.rot(i, a.banda > 34 ? m + (i === parcial ? '*' : '') : m[0]); const x = meses[i]; if (!x) return;
+      if (x.antes) el(a.s, 'path', {d: coluna(a.x(i) - w - 1, w, a.y(0), a.y(x.antes)), fill: 'var(--eixo)'});
+      if (x.atual) el(a.s, 'path', {d: coluna(a.x(i) + 1, w, a.y(0), a.y(x.atual)), fill: 'var(--s1)', opacity: i === parcial ? .55 : 1});
+      if (x.pct !== null && a.banda > 50) el(a.s, 'text', {x: a.x(i), y: a.y(Math.max(x.antes, x.atual, 0)) - 8, 'text-anchor': 'middle', class: 'v'}, sinal(x.pct));
+      a.alvo(i, `${m}${i === parcial ? ' (até o mesmo dia)' : ''}\n${ano}: ${reais(x.atual)}\n` + (x.antes ? `${ano - 1}: ${reais(x.antes)}\nVariação: ${sinal(x.pct)}` : `Sem vendas em ${ano - 1}`)); });
+  },
   evolucao(g) {
     const {series, parcial} = D.evolucao, leg = document.createElement('div'), todos = series.flatMap(x => x.v), sinal = v => { const q = Math.round(v * 10) / 10 || 0; return (q > 0 ? '+' : q < 0 ? '−' : '') + pc(Math.abs(q)); }; leg.className = 'leg'; g.append(leg);
     const a = eixo(g, 12, Math.min(...todos), Math.max(...todos));

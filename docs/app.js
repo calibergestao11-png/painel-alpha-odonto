@@ -135,8 +135,15 @@ async function montar(e, avisos) {
   if (base.edita && C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
   const v = new Map(), pegar = (c, novo) => { if (!v.has(c)) v.set(c, novo()); return v.get(c); };
   if (aba === 'ano') {
-    for (const r of vendas) { const x = pegar(r.ven, () => ({valor: Array(12).fill(0), qtd: Array(12).fill(0), meta: Array(12).fill(0), deveria: Array(12).fill(0), ordem: 0})), i = +r.dia.slice(5, 7) - 1;
-      x.valor[i] += +r.valor; x.qtd[i] += r.qtd; x.ordem += +r.valor; }
+    const doze = () => Array(12).fill(0), somarNo = (x, r) => { const i = +r.dia.slice(5, 7) - 1; x.valor[i] += +r.valor; x.qtd[i] += r.qtd; };
+    for (const r of vendas) { const x = pegar(r.ven, () => ({valor: doze(), qtd: doze(), meta: doze(), deveria: doze(), ordem: 0})); somarNo(x, r); x.ordem += +r.valor; }
+    // Ano anterior: inteiro, e cortado no mesmo dia até onde vão os dados deste ano (a carga traz as vendas até a véspera).
+    const antes = new Map(), cortado = new Map(), cargaDe = base.carga.origem_em?.slice(0, 10) ?? hoje;
+    const corte = vendas.reduce((m, r) => r.dia > m && r.dia <= hoje ? r.dia : m, R.somaDias(cargaDe < hoje ? cargaDe : hoje, -1));
+    if (ano > base.carga.primeiro_ano) for (const r of (await doAno(ano - 1))[0]) for (const [mapa, vale] of [[antes, true], [cortado, `${ano}${r.dia.slice(4)}` <= corte]]) {
+      if (!mapa.has(r.ven)) mapa.set(r.ven, {valor: doze(), qtd: doze()});
+      if (vale) somarNo(mapa.get(r.ven), r); }
+    for (const [c, x] of antes) if (!R.soma(x.qtd)) { antes.delete(c); cortado.delete(c); }
     // Metas de quem vendeu em cada mês, como na Visão mês. No mês em andamento, o esperado vai até ontem.
     for (let i = 0; i < 12; i++) { const m = `${ano}-${String(i + 1).padStart(2, '0')}`, metas = base.metas[m];
       if (!metas || m > hoje.slice(0, 7)) continue;
@@ -145,7 +152,7 @@ async function montar(e, avisos) {
         x.meta[i] = metas[c];
         x.deveria[i] = R.indicadores({...R.vazio(), meta: metas[c]}, R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)).deveria ?? metas[c]; } }
     const l = [...v].filter(([, x]) => R.soma(x.qtd) > 0);
-    return l.length ? T.telaAno({v: ordenar(l), edita: base.edita, ano, hoje, nome, totais}) : null;
+    return l.length ? T.telaAno({v: ordenar(l), edita: base.edita, ano, hoje, corte, nome, totais, antes: totais(antes), cortado: totais(cortado)}) : null;
   }
   const periodo = COM_PERIODO.includes(aba) ? e.periodo : null, calMes = R.calendario(mes, hoje, extras());
   const cal = periodo ? R.calendario(mes, hoje, extras(), periodo) : calMes, linha = c => pegar(c, R.vazio);

@@ -120,8 +120,16 @@ export function metaPorMes(linhas) {
   return {meses, com: com.length, total: com.length ? quadro(t('meta'), t('valor'), t('deveria')) : null};
 }
 
-/** Variação % de cada mês sobre o anterior. Nula no primeiro e quando o anterior não tem valor. */
-export const variacoes = l => l.map((x, i) => i && l[i - 1] > 0 ? 100 * (x / l[i - 1] - 1) : null);
+const variou = (x, antes) => antes > 0 ? 100 * (x / antes - 1) : null;
+/** Variação % de cada mês sobre o anterior; janeiro, sobre o dezembro informado. Nula quando o anterior não tem valor. */
+export const variacoes = (l, dezembro = 0) => l.map((x, i) => variou(x, i ? l[i - 1] : dezembro));
+
+/** Cada mês contra o mesmo mês do ano anterior. O acumulado soma só os meses que têm venda no ano anterior. */
+export function contraAnoAnterior(atual, antes) {
+  const quadro = (x, a) => ({antes: a > 0 ? a : null, atual: x, dif: a > 0 ? x - a : null, pct: variou(x, a)});
+  const com = atual.map((_, i) => i).filter(i => antes[i] > 0), t = l => soma(com.map(i => l[i]));
+  return {meses: atual.map((x, i) => quadro(x, antes[i])), com, total: com.length ? quadro(t(atual), t(antes)) : null};
+}
 
 /** Realizado por semana e acumulado. A meta vai até o fim de cada semana, mesmo na que está em andamento: a última fecha na meta do mês. */
 export function semanasAcumuladas(linhas, sem) {
