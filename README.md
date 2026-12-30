@@ -48,7 +48,8 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 - Férias: os dias não contam como úteis para o vendedor no ritmo, na meta diária e na projeção. A meta do mês não muda. Nos totais, ritmo e projeção somam os de cada vendedor.
 - Datas dentro do mês (Visão mês e Visão diária): tudo passa a valer só para o período, e a meta é a do mês proporcional aos dias úteis escolhidos.
 - Comissionamento (só login completo): a comissão básica é um % do faturamento do vendedor. Quem bate a meta de faturamento da aba Metas libera o adicional, que soma os pesos das metas batidas, até o limite (1% por padrão, editável por mês). Quem está desmarcado em “Concorre ao adicional” só recebe a básica. O faturamento segue a regra do Realizado. Dá para preparar meses futuros, até o fim do ano que vem.
-- Semanas batidas: conta as semanas em que o vendedor alcançou a meta da própria semana (a do mês proporcional aos dias úteis dele nela). Cada semana batida paga o peso, e o limite considera todas as semanas do mês.
+- Semanas batidas: conta as semanas em que o vendedor alcançou a meta da própria semana (a do mês proporcional aos dias úteis dele nela). Dá para marcar quais semanas valem; cada uma delas que for batida paga o peso, e só elas contam para o limite.
+- Clientes novos (metas de comissão): cadastrados no mês, sem fornecedores (tipo F). “Novos clientes cadastrados” conta para o vendedor do primeiro movimento do cliente (venda, pedido ou orçamento) até o fim do mês; quem não tem nenhum fica sem vendedor. “Venda para novos clientes” conta quantos deles compraram no próprio mês, para quem fez a primeira venda. Cada cliente conta uma vez.
 - Ano contra ano: cada mês contra o mesmo mês do ano anterior. O mês em andamento e o acumulado vão até o mesmo dia nos dois anos (o último com vendas carregadas).
 - Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
 

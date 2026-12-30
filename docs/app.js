@@ -111,6 +111,9 @@ async function comissoes({ano, mes, mesN, hoje}) {
   let metas = [], linhas = [], regras = [], falta = false; const doMes = q => q.eq('mes', mes);
   try { [metas, linhas, regras] = await Promise.all([ler('comissao_metas', ['nome']), ler('comissoes', ['ven', 'meta'], doMes), ler('comissao_regras', ['mes', 'ven'], q => q.lte('mes', mes))]); }
   catch (e) { if (!semTabela(e)) throw e; falta = true; }
+  // Clientes novos: nulo enquanto a tabela não existe ou nunca foi carregada.
+  const novos = await ler('novos', ['mes', 'ven'], q => q.gte('mes', `${ano - 1}-01`)).catch(e => { if (!semTabela(e)) throw e; return []; });
+  const clientes = new Map(novos.filter(r => r.mes === mes).map(r => [r.ven, r]));
   const [vendas, orcs] = await doAno(ano), x = new Map(), de = c => { if (!x.has(c)) x.set(c, R.vazio()); return x.get(c); };
   for (const r of vendas) if (r.dia.startsWith(mes)) { const y = de(r.ven); y.valor += +r.valor; y.qtd += r.qtd; y.dias[r.dia] = {valor: +r.valor}; }
   for (const o of orcs) if (o.mes.startsWith(mes)) de(o.ven).pend += o.pendentes;
@@ -122,10 +125,11 @@ async function comissoes({ano, mes, mesN, hoje}) {
   const quem = [...new Set([...equipe, ...linhas.map(l => l.ven)])].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
   for (const c of quem) { const y = R.indicadores(de(c), cal), r = regra.get(c);
     y.semanasDoMes = cal.semanas.length;
+    if (novos.length) { const k = clientes.get(c); y.cadastros = k?.cadastrados ?? 0; y.novos = k?.compraram ?? 0; }
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
-    const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, origem.get(l.meta), y, metaMes[c]), fixado: n(l.alvo), semanas: y.semanas}));
-    v.set(c, {itens, semanas: y.semanas?.total ?? cal.semanas.length, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
-  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanasDoMes: cal.semanas.length, metas, equipe, metaMes, nome, totais, v,
+    const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, origem.get(l.meta), y, metaMes[c]), fixado: n(l.alvo)}));
+    v.set(c, {itens, validas: y.semanas?.validas ?? cal.semanas.map((_, i) => i + 1), ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
     anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
 
@@ -247,32 +251,36 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
   alvo.disabled = true;
   const {error} = await acao;
   if (error) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !alvo.checked;
-    avisar(erros[error.code] ?? (error.code === '23505' ? 'Isso já está cadastrado.' : 'Não foi possível salvar. Confira a internet e tente de novo.')); return; }
+    avisar(erros[error.code] ?? (error.code === '23505' ? 'Isso já está cadastrado.' : error.code === 'PGRST204' ? 'Falta atualizar o banco do painel: rode o SQL mais recente do comissionamento no Supabase.' : 'Não foi possível salvar. Confira a internet e tente de novo.')); return; }
   try { await reler?.(); } catch (e) { falhar(e); return; }
   recado = ok; mostrar();
 }
 
-function ligarComissao({mes, semanasDoMes, metas, v, equipe, anterior}) {
-  const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,20 ou 166.000,00. O alvo não pode ser zero.';
-  const semanal = id => metas.find(m => m.id === id).origem === 'semanas', maximo = i => i.peso * (semanal(i.meta) ? v.get(i.ven)?.semanas ?? semanasDoMes : 1);
+function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
+  const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,20 ou 166.000,00. O alvo não pode ser zero, e a meta semanal precisa de ao menos uma semana marcada.';
+  const semanal = id => metas.find(m => m.id === id).origem === 'semanas', maximo = i => i.peso * (!semanal(i.meta) ? 1 : (v.get(i.ven)?.validas ?? semanas.map((_, k) => k + 1)).filter(k => !i.semanas || i.semanas.includes(k)).length);
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
-  const campos = q => { const r = {}; let ruim = false;
-    for (const c of q.querySelectorAll('input')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const n = R.numeroDigitado(c.value), pct = c.name !== 'alvo' && c.name !== 'resultado';
+  const campos = q => { const r = {}; let ruim = false; const caixas = [...q.querySelectorAll('[data-semana]')], marcadas = caixas.filter(c => c.checked && !c.closest('[hidden]'));
+    if (caixas.length && !caixas[0].closest('[hidden]')) { r.semanas = marcadas.length === caixas.length ? null : marcadas.map(c => +c.dataset.semana);
+      ruim = !marcadas.length; caixas.forEach(c => c.toggleAttribute('aria-invalid', ruim)); }
+    for (const c of q.querySelectorAll('input:not([data-semana])')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const n = R.numeroDigitado(c.value), pct = c.name !== 'alvo' && c.name !== 'resultado';
       const mau = Number.isNaN(n) || (pct && (n === null || n > 100)) || (c.name === 'alvo' && n === 0);
       c.toggleAttribute('aria-invalid', mau); ruim ||= mau; r[c.name] = n; }
     return ruim ? null : r; };
   /** Tudo o que está na tela vai junto em qualquer gravação, para não perder o que foi digitado. novos: linhas a incluir; menos: linha que sai. */
   const daTela = (novos = [], menos) => {
     const lidas = (s, f) => [...raiz.querySelectorAll(s)].filter(q => q !== menos).map(q => { const r = campos(q); return r && {mes, ...f(q), ...r}; });
-    const regras = lidas('[data-regra]', q => ({ven: q.dataset.regra})), itens = lidas('#comissoes [data-meta]', q => ({ven: q.dataset.ven, meta: +q.dataset.meta, alvo: null, resultado: null}));
+    const regras = lidas('[data-regra]', q => ({ven: q.dataset.regra})), itens = lidas('#comissoes [data-meta]', q => ({ven: q.dataset.ven, meta: +q.dataset.meta, alvo: null, resultado: null, semanas: null}));
     if ([...regras, ...itens].includes(null)) { avisar(ERRO); return null; }
     const fora = novos.length === 1 && regras.find(r => r.ven === novos[0].ven && !r.concorre);
     if (fora) { avisar(`${nome(fora.ven)} não concorre ao adicional. Marque “Concorre ao adicional” antes de escolher metas.`); return null; }
     itens.push(...novos.filter(i => !regras.some(r => r.ven === i.ven && !r.concorre)));
     for (const ven of new Set(itens.map(i => i.ven))) { const t = Math.round(100 * R.soma(itens.filter(i => i.ven === ven).map(maximo))) / 100, max = regras.find(r => r.ven === ven)?.limite ?? 1;
-      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 2)}%, acima do limite de ${T.num(max, 2)}%.${itens.some(i => i.ven === ven && semanal(i.meta)) ? ' A meta semanal conta o peso de todas as semanas do mês.' : ''}`); return null; } }
+      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 2)}%, acima do limite de ${T.num(max, 2)}%.${itens.some(i => i.ven === ven && semanal(i.meta)) ? ' A meta semanal conta o peso de cada semana marcada.' : ''}`); return null; } }
     return {regras, itens}; };
-  const subir = async ({regras, itens}) => { const r = regras.length ? await tab('comissao_regras').upsert(regras) : {error: null};
+  // Sem a coluna das semanas no banco, o resto continua salvando; só a escolha de semanas depende dela.
+  const subir = async ({regras, itens}) => { if (!comEscolha && itens.every(i => !i.semanas)) itens = itens.map(({semanas, ...i}) => i);
+     const r = regras.length ? await tab('comissao_regras').upsert(regras) : {error: null};
     return r.error || !itens.length ? r : tab('comissoes').upsert(itens); };
   const depois = async (primeiro, d) => { const r = await primeiro; return r.error ? r : subir(d); };
   $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };
@@ -280,17 +288,19 @@ function ligarComissao({mes, semanasDoMes, metas, v, equipe, anterior}) {
     const c = ev.target.elements, r = campos(ev.target); if (!r) return avisar(ERRO);
     const meta = +c.meta.value, vens = (c.ven.value === '*' ? equipe : [c.ven.value]).filter(q => !v.get(q)?.itens.some(i => i.meta === meta));
     if (!vens.length) return avisar(c.ven.value === '*' ? 'Todos já têm essa meta neste mês. Altere na tabela.' : `${nome(c.ven.value)} já tem essa meta neste mês. Altere na tabela.`);
-    const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, ...r, ...(semanal(meta) && {alvo: null})})));
+    const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, semanas: null, ...r, ...(semanal(meta) && {alvo: null})})));
     if (d) gravar(ev.submitter, subir(d), `Meta ${metas.find(m => m.id === meta).nome} adicionada para ${d.itens.filter(i => i.meta === meta && vens.includes(i.ven)).map(i => nome(i.ven)).join(', ')}.`); };
   raiz.querySelectorAll('[data-tirar]').forEach(b => { const q = b.closest('tr');
     b.onclick = () => { const d = daTela([], q); if (d) gravar(b, depois(tab('comissoes').delete().eq('mes', mes).eq('ven', q.dataset.ven).eq('meta', q.dataset.meta), d), 'Meta removida do vendedor neste mês.'); }; });
   if ($('#copiar')) $('#copiar').onclick = async ev => { const b = ev.target, ant = t => tab(t).select('*').eq('mes', mesAnterior(mes)); b.disabled = true;
     const [i, r] = await Promise.all([ant('comissoes'), ant('comissao_regras')]), novas = l => l.map(x => ({...x, mes}));
     if (i.error || r.error || !i.data.length) { b.disabled = false; return avisar(i.error || r.error ? 'Não foi possível copiar. Confira a internet e tente de novo.' : `Não há metas de comissão em ${anterior}.`); }
-    gravar(b, subir({regras: novas(r.data), itens: novas(i.data).map(x => ({...x, resultado: null}))}), `Metas, pesos e percentuais de ${anterior} copiados. Os resultados digitados não vêm junto.`); };
+    gravar(b, subir({regras: novas(r.data), itens: novas(i.data).map(x => ({...x, resultado: null, semanas: x.semanas?.filter(k => k <= semanas.length) ?? null})).map(x => x.semanas?.length === 0 ? {...x, semanas: null} : x)}), `Metas, pesos e percentuais de ${anterior} copiados. Os resultados digitados não vêm junto.${i.data.some(x => x.semanas) ? ' Confira as semanas marcadas.' : ''}`); };
+  const escolha = $('#lancar').elements.meta, trocar = () => { const s = !!escolha.value && semanal(+escolha.value); $('#semanas').hidden = !s; $('#alvo').hidden = s; };
+  escolha.onchange = trocar; trocar();
   $('#cadastro').onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, n = c.nome.value.trim(); if (!n) return avisar('Digite o nome da meta.');
-    const d = daTela(); if (d) gravar(ev.submitter, depois(tab('comissao_metas').insert({nome: n, origem: c.origem.value}), d), `Meta ${n} cadastrada.`, {erros: {23505: `Já existe uma meta chamada ${n}.`, 23514: 'O banco ainda não aceita esse tipo de meta. Rode de novo o SQL do comissionamento no Supabase.'}}); };
+    const d = daTela(); if (d) gravar(ev.submitter, depois(tab('comissao_metas').insert({nome: n, origem: c.origem.value}), d), `Meta ${n} cadastrada.`, {erros: {23505: `Já existe uma meta chamada ${n}.`, 23514: 'O banco ainda não aceita esse tipo de meta. Rode o SQL mais recente do comissionamento no Supabase.'}}); };
   raiz.querySelectorAll('[data-apagar]').forEach(b => { const m = metas.find(x => x.id === +b.dataset.apagar);
     b.onclick = () => { const d = daTela(); if (d) gravar(b, depois(tab('comissao_metas').delete().eq('id', m.id), d), `Meta ${m.nome} removida.`, {erros: {23503: `${m.nome} está em uso em algum mês. Remova-a dos vendedores antes.`}}); }; });
 }

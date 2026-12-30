@@ -74,11 +74,11 @@ test('variação mês a mês', () => assert.deepEqual(variacoes([100, 150, 75, 0
 test('semanas batidas', () => {
   // Meta 200.000 em 20 dias úteis: 10.000 por dia. Semanas de dezembro: 4, 5, 5, 3 e 3 dias úteis.
   const dias = {'2026-12-01': {valor: 40000}, '2026-12-08': {valor: 60000}, '2026-12-15': {valor: 49000}, '2026-12-22': {valor: 30000}};
-  assert.deepEqual(semanasBatidas({meta: 200000, cal, dias}, cal.semanas), {batidas: [1, 2, 4], total: 5});
+  assert.deepEqual(semanasBatidas({meta: 200000, cal, dias}, cal.semanas), {batidas: [1, 2, 4], validas: [1, 2, 3, 4, 5]});
   // De férias na primeira semana, ela não conta e as outras pesam mais (12.500 por dia).
-  assert.deepEqual(semanasBatidas({meta: 200000, cal: comFerias(cal, [{de: '2026-12-01', ate: '2026-12-04'}], '2026-12-29'), dias}, cal.semanas), {batidas: [], total: 4});
+  assert.deepEqual(semanasBatidas({meta: 200000, cal: comFerias(cal, [{de: '2026-12-01', ate: '2026-12-04'}], '2026-12-29'), dias}, cal.semanas), {batidas: [], validas: [2, 3, 4, 5]});
   assert.equal(semanasBatidas({meta: undefined, cal, dias}, cal.semanas), null);
-const x = {semanas: {batidas: [1, 2, 4], total: 5}}, i = apurar({alvo: null, peso: .1}, 'semanas', x), f = {basica: 0, limite: 1};
+const x = {semanas: {batidas: [1, 2, 4], validas: [1, 2, 3, 4, 5]}}, i = apurar({alvo: null, peso: .1}, 'semanas', x), f = {basica: 0, limite: 1};
   assert.deepEqual([i.resultado, i.pct, comissaoDe(200000, 150000, f, [i]).pesos, comissaoDe(200000, 150000, f, [i]).total], [3, 60, .5, 600]);
   assert.equal(comissaoDe(200000, 250000, f, [i]).total, 0); assert.equal(apurar({alvo: null, peso: .1}, 'semanas', {semanas: null, semanasDoMes: 5}).maximo, .5);
 });
@@ -87,4 +87,16 @@ test('ano contra ano', () => {
   assert.deepEqual(r.meses.map(x => [x.antes, x.dif]), [[100, 10], [100, -10], [null, null]]); perto(r.meses[0].pct, 10);
   assert.deepEqual([r.com, r.total.antes, r.total.atual, r.total.pct], [[0, 1], 200, 200, 0]); assert.equal(contraAnoAnterior([5], [0]).total, null);
   assert.equal(variacoes([50, 100], 200)[0], -75);
+});
+
+test('metas de clientes novos vêm do sistema; sem carga, falta o resultado', () => {
+  const a = x => apurar({alvo: 10, peso: .2, resultado: null}, 'novos', x);
+  assert.equal(a({novos: 12}).batida, true); assert.equal(a({novos: 0}).batida, false); assert.equal(a({}).batida, null);
+  assert.equal(apurar({alvo: 5, peso: .2, resultado: null}, 'cadastros', {cadastros: 5}).ganho, .2);
+});
+
+test('só as semanas escolhidas pagam e contam para o limite', () => {
+  const x = {semanas: {batidas: [1, 2, 4], validas: [1, 2, 4, 5]}, semanasDoMes: 5}, a = (semanas, y = x) => { const r = apurar({alvo: null, peso: .1, semanas}, 'semanas', y); return [r.resultado, r.total, r.batida, +r.ganho.toFixed(2), +r.maximo.toFixed(2)]; };
+  assert.deepEqual(a(null), [3, 4, true, .3, .4]); assert.deepEqual(a([1, 5]), [1, 2, true, .1, .2]); assert.deepEqual(a([5]), [0, 1, false, 0, .1]);
+  assert.deepEqual(a([3]), [0, 0, false, 0, 0]); assert.deepEqual(a([1, 2], {semanas: null, semanasDoMes: 5}), [null, 2, null, 0, .2]);
 });

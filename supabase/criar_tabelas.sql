@@ -116,7 +116,7 @@ create table if not exists public.painel_comissao_metas (
   origem text not null);
 alter table public.painel_comissao_metas drop constraint if exists painel_comissao_metas_origem_check;
 alter table public.painel_comissao_metas add constraint painel_comissao_metas_origem_check
-  check (origem in ('faturamento','semanas','pedidos','ticket','conversao','manual'));
+  check (origem in ('faturamento','semanas','pedidos','ticket','conversao','cadastros','novos','manual'));
 -- alvo nulo: em faturamento vale a meta da aba Metas; em semanas não se usa. resultado: só nas manuais.
 -- peso: quanto a meta batida paga, em % do faturamento do vendedor. Em semanas, vale por semana batida.
 create table if not exists public.painel_comissoes (
@@ -125,6 +125,8 @@ create table if not exists public.painel_comissoes (
   alvo numeric(14,2) check (alvo > 0), peso numeric(5,2) not null check (peso between 0 and 100),
   resultado numeric(14,2) check (resultado >= 0),
   primary key (mes, ven, meta));
+-- semanas: as que valem na meta semanal, como {1,3}. Nulo: todas.
+alter table public.painel_comissoes add column if not exists semanas smallint[];
 -- basica: % pago sempre. limite: % adicional máximo, liberado só para quem bate a meta de faturamento.
 -- concorre = false: o vendedor fica fora do adicional.
 create table if not exists public.painel_comissao_regras (
@@ -176,4 +178,22 @@ begin
 end $$;
 revoke all on function public.painel_gravar_carga(jsonb) from public, anon, authenticated;
 grant execute on function public.painel_gravar_carga(jsonb) to service_role;
+-- Clientes novos por mês de cadastro e vendedor (vazio: sem vendedor). Só o login completo lê.
+create table if not exists public.painel_novos (
+  mes text not null, ven text not null, cadastrados integer not null, compraram integer not null,
+  primary key (mes, ven));
+alter table public.painel_novos enable row level security;
+revoke all on public.painel_novos from anon, authenticated;
+drop policy if exists ler on public.painel_novos;
+create policy ler on public.painel_novos for select to authenticated using ((select painel_interno.edita()));
+grant select on public.painel_novos to authenticated;
+create or replace function public.painel_gravar_novos(novos jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.painel_novos where true;
+  insert into public.painel_novos
+    select * from jsonb_to_recordset(novos) as x(mes text, ven text, cadastrados integer, compraram integer);
+end $$;
+revoke all on function public.painel_gravar_novos(jsonb) from public, anon, authenticated;
+grant execute on function public.painel_gravar_novos(jsonb) to service_role;
 notify pgrst, 'reload schema';
