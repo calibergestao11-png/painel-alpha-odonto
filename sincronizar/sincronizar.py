@@ -176,8 +176,6 @@ def main():
         return c.fetchall()
     from collections import defaultdict
     V = "m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.DATAEMISSAO>='2026-01-01'"
-    for t in ("erp_trelsld", "erp_tprodcustohist", "erp_foto_tprodsaldo"):
-        print("colunas", t, " ".join(f"{a}:{b}" for a, b in q("SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION", [t])), "| tem linhas:", bool(q(f"SELECT 1 FROM {t} LIMIT 1")))
     f = lambda x: float(x or 0)
     itens = q(f"""SELECT m.IDMOV, i.QUANTIDADE, i.PRECOUNITARIO, i.VALORDESC, i.VALORDESP, i.VALORTOTALITEM, i.VALORFINANCEIRO, i.VALORUNITARIO, i.PRECOLIQUIDO, i.PRECOBASE, i.PONTOEQUILIBRIO, i.MARGEMLUCRO, i.FATCONVUND, i.FATORCONVUND,
         p.CUSTOMEDIO, p.CUSTOUNITARIO, p.ULTPRECOCOMPRA, p.CUSTOREPOSICAOA, p.CUSTOREPOSICAOB, p.CODPRD, p.DATACUSTOMEDIO, p.DTCUSTOUNITARIO, m.DATAEMISSAO, p.NAOESTOCAVEL, i.IDMOVORIGEM, i.CODPRD, m.CODTMV, i.CODVEN1, m.CODVEN1
@@ -193,29 +191,51 @@ def main():
     for x in itens:
         s = soma[x["IDMOV"]]; s[0] += f(x["QTD"]) * f(x["PU"]); s[1] += f(x["DESC"]); s[2] += f(x["TOT"])
     ven = [(k, v) for k, v in cab.items() if v[6] == "2.2.04"]
-    print("notas de venda sem item:", faixa(sum(k not in soma for k, _ in ven), len(ven)))
-    for n, g in (("bruto da nota = qtd x preço", lambda v, s: abs(v[0] - s[0]) < .06), ("bruto da nota = total dos itens", lambda v, s: abs(v[0] - s[2]) < .06), ("desconto dos itens = soma dos itens", lambda v, s: abs(v[2] - s[1]) < .06),
-                 ("total dos itens = qtd x preço - desconto", lambda v, s: abs(s[2] - s[0] + s[1]) < .06), ("tem desconto na nota", lambda v, s: v[1] > 0), ("tem desconto no item", lambda v, s: s[1] > 0), ("tem despesa", lambda v, s: v[3] > 0), ("tem frete", lambda v, s: v[5] > 0)):
-        print(n + ":", faixa(sum(bool(g(v, soma[k])) for k, v in ven), len(ven)))
-    print("itens: produto achado", faixa(sum(x["PRD"] is not None for x in vd), len(vd)), "| fator de unidade diferente de 1", faixa(sum(f(x["FCU"]) not in (0, 1) or f(x["FCU2"]) not in (0, 1) for x in vd), len(vd)), "| sem estoque", faixa(sum((x["NAOEST"] or "") in ("S", "1", "T") for x in vd), len(vd)),
-          "| vendedor do item igual ao da nota", faixa(sum((x["VEN"] or "") == (x["MVEN"] or "") for x in vd), len(vd)), "| preço zero", faixa(sum(liq(x) <= 0 for x in vd), len(vd)))
-    def mede(n, custo):  # custo unitário; parte do faturamento
-        com = [x for x in vd if custo(x) > 0]
-        ok = [x for x in com if custo(x) * f(x["QTD"]) < liq(x)]
-        pl = [x for x in ok if custo(x) * f(x["QTD"]) >= .1 * liq(x)]
-        print(f"CUSTO {n}: preenchido {faixa(sum(map(liq, com)), T)} do faturamento; menor que o preço {faixa(sum(map(liq, ok)), T)}; e pelo menos 10% do preço {faixa(sum(map(liq, pl)), T)}")
-    for k in ("cmedio", "cunit", "ultcompra", "repA", "repB", "PEQ", "PBASE"):
-        mede(k, lambda x, k=k: f(x[k]))
-    mede("VALORFINANCEIRO/qtd", lambda x: f(x["VFIN"]) / f(x["QTD"]) if f(x["QTD"]) else 0)
-    mede("VALORFINANCEIRO", lambda x: f(x["VFIN"]))
-    mede("VALORUNITARIO", lambda x: f(x["VUNIT"]))
-    com = [x for x in vd if f(x["VFIN"]) and f(x["cmedio"]) and f(x["QTD"])]
-    print("VFIN: igual ao total do item", faixa(sum(abs(f(x["VFIN"]) - liq(x)) < .06 or abs(f(x["VFIN"]) - f(x["TOT"])) < .06 for x in com), len(com)), "| perto (10%) do custo médio atual x qtd", faixa(sum(abs(f(x["VFIN"]) / (f(x["cmedio"]) * f(x["QTD"])) - 1) < .1 for x in com), len(com)))
-    com = [x for x in vd if f(x["cmedio"]) and f(x["cunit"])]
-    print("custo médio e unitário até 10% um do outro:", faixa(sum(abs(f(x["cmedio"]) / f(x["cunit"]) - 1) < .1 for x in com), len(com)), "| margem gravada no item:", faixa(sum(f(x["MARG"]) != 0 for x in vd), len(vd)))
-    com = [x for x in vd if x["dmed"]]
-    print("custo médio mudou depois da venda:", faixa(sum(x["dmed"] > x["DIA"] for x in com), len(com)), "| unitário:", faixa(sum(x["dunit"] > x["DIA"] for x in vd if x["dunit"]), len([1 for x in vd if x["dunit"]])))
-    print("devoluções: com item de origem", faixa(sum(bool(x["ORIG"]) for x in dv), len(dv)), "| com custo médio", faixa(sum(f(x["cmedio"]) > 0 for x in dv), len(dv)), "| VFIN", faixa(sum(f(x["VFIN"]) > 0 for x in dv), len(dv)), "| origem na venda", faixa(sum(1 for x in dv if x["ORIG"] and q("SELECT CODTMV FROM erp_tmov WHERE CODEMPRESA=1 AND IDMOV=%s", [x["ORIG"]])), len(dv)))
+    from collections import Counter
+    import bisect
+    h = q("SELECT CODPRD, COALESCE(CUSTO,''), DATE(DATAALTERACAO), VALORANTERIOR, NOVOVALOR, IDMOV FROM erp_tprodcustohist WHERE CODEMPRESA=1 AND _removido_em IS NULL AND DATAALTERACAO IS NOT NULL ORDER BY DATAALTERACAO, IDCUSTOHIST")
+    ct = Counter(x[1] for x in h)
+    print("histórico: tipos", {t[:20]: faixa(c, len(h)) for t, c in ct.items()}, "| começa em", min(x[2] for x in h).year, "| meses de 2026 com mudança", len({x[2].month for x in h if x[2].year == 2026}), "| ligado a movimento", faixa(sum(bool(x[5]) for x in h), len(h)))
+    hist = defaultdict(list)
+    for p, t, d, a, n, _ in h:
+        hist[p, t].append((d, f(a), f(n)))
+    def nadata(x, t, atual):  # valor vigente no dia da venda
+        l = hist.get((x["PROD"], t))
+        if not l: return atual
+        k = bisect.bisect_right([z[0] for z in l], x["DIA"])
+        return l[k - 1][2] if k else l[0][1]
+    def mede(n, custo, base=None):
+        base = base or vd; t = sum(map(liq, base))
+        com = [x for x in base if custo(x) > 0]; ok = [x for x in com if custo(x) * f(x["QTD"]) < liq(x)]
+        return faixa(sum(map(liq, com)), t), faixa(sum(map(liq, ok)), t)
+    vf = lambda x: f(x["VFIN"]) / f(x["QTD"]) if f(x["QTD"]) else 0
+    fontes = {"VFIN": vf, "unit atual": lambda x: f(x["cunit"])}
+    for t in ct:
+        fontes["hist " + t[:20] + " (base unit)"] = lambda x, t=t: nadata(x, t, f(x["cunit"]))
+        fontes["hist " + t[:20] + " (base médio)"] = lambda x, t=t: nadata(x, t, f(x["cmedio"]))
+    perto = lambda a, b, l, tol=.05: faixa(sum(abs(a(x) / b(x) - 1) < tol for x in l if a(x) > 0 and b(x) > 0), sum(1 for x in l if a(x) > 0 and b(x) > 0))
+    for n, g in fontes.items():
+        print("FONTE", n, "preenchido, menor que o preço:", mede(n, g), "| até 5% do VFIN:", perto(g, vf, vd), "| até 5% do unitário atual:", perto(g, fontes["unit atual"], vd))
+    for n in ("VFIN", "unit atual"):
+        g = fontes[n]
+        print("por mês", n, [mede(n, g, [x for x in vd if x["DIA"].month == m])[1] for m in range(1, 13)])
+        cv = Counter()
+        for x in vd: cv[x["MVEN"]] += liq(x)
+        print("por vendedor (5 maiores)", n, [mede(n, g, [x for x in vd if x["MVEN"] == v])[1] for v, _ in cv.most_common(5)])
+        r = [x for x in vd if g(x) > 0 and liq(x) > 0]
+        z = [g(x) * f(x["QTD"]) / liq(x) for x in r]
+        print("custo sobre preço", n, "| acima de 1x:", faixa(sum(a >= 1 for a in z), len(z)), "| acima de 1,5x:", faixa(sum(a >= 1.5 for a in z), len(z)), "| acima de 3x (unidade errada?):", faixa(sum(a >= 3 for a in z), len(z)))
+    # Última compra antes da venda, pelas notas de entrada
+    cp = defaultdict(list)
+    for p, d, a, u, t in q("SELECT i.CODPRD, m.DATAEMISSAO, i.QUANTIDADE, i.VALORTOTALITEM, m.CODTMV FROM erp_tmov m JOIN erp_tmovitens i ON i.IDMOV=m.IDMOV AND i.CODEMPRESA=m.CODEMPRESA AND i._removido_em IS NULL WHERE m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.CODTMV LIKE '1.2.%' AND m.DATAEMISSAO IS NOT NULL ORDER BY m.DATAEMISSAO"):
+        if f(a) > 0 and f(u) > 0: cp[p].append((d, f(u) / f(a)))
+    def compra(x):
+        l = cp.get(x["PROD"], []); k = bisect.bisect_right([z[0] for z in l], x["DIA"])
+        return l[k - 1][1] if k else 0
+    print("FONTE última compra antes da venda:", mede("", compra), "| até 5% do VFIN:", perto(compra, vf, vd), "| até 10% do unitário:", perto(compra, fontes["unit atual"], vd, .1))
+    ruins = [x for x in vd if not 0 < vf(x) * f(x["QTD"]) < liq(x)]
+    print("itens sem VFIN bom: resolvidos pela última compra", faixa(sum(0 < compra(x) * f(x["QTD"]) < liq(x) for x in ruins), len(ruins)), "| pelo unitário atual", faixa(sum(0 < f(x["cunit"]) * f(x["QTD"]) < liq(x) for x in ruins), len(ruins)), "| produtos envolvidos sobre todos os vendidos", faixa(len({x["PROD"] for x in ruins}), len({x["PROD"] for x in vd})))
+    print("devoluções: com vendedor", faixa(sum(bool(x["MVEN"]) for x in dv), len(dv)), "| peso no faturamento", faixa(sum(map(liq, dv)), T))
     con.close()
 
 
