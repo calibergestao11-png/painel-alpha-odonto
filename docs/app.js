@@ -261,7 +261,7 @@ function ligarComissao({mes, semanas, comEscolha, desatualizado, metas, v, equip
   const semanal = id => metas.find(m => m.id === id).origem === 'semanas';
   let zero = ''; // meta em que o alvo zero foi recusado
   const erro = () => !zero ? ERRO : desatualizado ? 'Nada foi salvo: para aceitar alvo 0, o banco do painel precisa da última atualização. Rode no Supabase o SQL indicado no aviso acima e recarregue esta página.'
-    : `Nada foi salvo: “${zero}” está cadastrada como quanto mais, melhor, e por isso não aceita alvo 0. Cadastre-a de novo, com outro nome, escolhendo “o alvo ou menos”.`;
+    : `Nada foi salvo: “${zero}” está cadastrada como quanto mais, melhor, e por isso não aceita alvo 0. Em Cadastro de metas, no fim da página, troque o resultado dela para “Do sistema: orçamentos pendentes” ou “Digitado por mim (menos é melhor)”.`;
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
   const campos = q => { const r = {}; let ruim = false; const caixas = [...q.querySelectorAll('[data-semana]')], marcadas = caixas.filter(c => c.checked && !c.closest('[hidden]'));
     if (caixas.length && !caixas[0].closest('[hidden]')) { r.semanas = marcadas.length === caixas.length ? null : marcadas.map(c => +c.dataset.semana);
@@ -304,10 +304,15 @@ function ligarComissao({mes, semanas, comEscolha, desatualizado, metas, v, equip
     gravar(b, subir({regras: novas(r.data), itens: novas(i.data).map(x => ({...x, resultado: null, semanas: x.semanas?.filter(k => k <= semanas.length) ?? null})).map(x => x.semanas?.length === 0 ? {...x, semanas: null} : x)}), `Metas, pesos e percentuais de ${anterior} copiados. Os resultados digitados não vêm junto.${i.data.some(x => x.semanas) ? ' Confira as semanas marcadas.' : ''}`); };
   const escolha = $('#lancar').elements.meta, trocar = () => { const s = !!escolha.value && semanal(+escolha.value); $('#semanas').hidden = !s; $('#alvo').hidden = s; };
   escolha.onchange = trocar; trocar();
-  const vem = $('#cadastro').elements.origem; vem.onchange = () => { $('#sentido').hidden = vem.value !== 'manual'; }; vem.onchange();
+  // Na lista de resultados, 'menor' é o digitado em que menos é melhor. A coluna só vai junto quando faz diferença ou já existe.
+  const doTipo = t => ({origem: t === 'menor' ? 'manual' : t, ...((t === 'menor' || (metas.length && !desatualizado)) && {menor: t === 'menor'})});
+  const SEM_TIPO = {23514: 'O banco ainda não aceita esse tipo de meta. Rode o SQL mais recente do comissionamento no Supabase.'};
+  raiz.querySelectorAll('[data-origem]').forEach(q => { const m = metas.find(x => x.id === +q.dataset.origem);
+    const era = q.value; q.onchange = async () => { const d = daTela(); if (d) await gravar(q, depois(tab('comissao_metas').update(doTipo(q.value)).eq('id', m.id), d), `Resultado da meta ${m.nome} alterado para “${q.selectedOptions[0].textContent}”. Vale para todos os meses.`, {erros: SEM_TIPO});
+      if (!q.disabled) q.value = era; }; }); // não gravou: volta ao que era
   $('#cadastro').onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, n = c.nome.value.trim(); if (!n) return avisar('Digite o nome da meta.');
-    const d = daTela(); if (d) gravar(ev.submitter, depois(tab('comissao_metas').insert({nome: n, origem: c.origem.value, ...(c.origem.value === 'manual' && c.menor.value && {menor: true})}), d), `Meta ${n} cadastrada.`, {erros: {23505: `Já existe uma meta chamada ${n}.`, 23514: 'O banco ainda não aceita esse tipo de meta. Rode o SQL mais recente do comissionamento no Supabase.'}}); };
+    const d = daTela(); if (d) gravar(ev.submitter, depois(tab('comissao_metas').insert({nome: n, ...doTipo(c.origem.value)}), d), `Meta ${n} cadastrada.`, {erros: {23505: `Já existe uma meta chamada ${n}.`, ...SEM_TIPO}}); };
   raiz.querySelectorAll('[data-apagar]').forEach(b => { const m = metas.find(x => x.id === +b.dataset.apagar);
     b.onclick = () => { const d = daTela(); if (d) gravar(b, depois(tab('comissao_metas').delete().eq('id', m.id), d), `Meta ${m.nome} removida.`, {erros: {23503: `${m.nome} está em uso em algum mês. Remova-a dos vendedores antes.`}}); }; });
 }

@@ -26,5 +26,5 @@ alter table public.painel_comissoes add constraint painel_comissoes_alvo_check c
 alter table public.painel_comissoes alter column peso type numeric(6,3);
 alter table public.painel_comissao_regras alter column basica type numeric(6,3), alter column limite type numeric(6,3);
 update public.painel_comissao_metas set origem = 'pendentes'
-  where origem = 'manual' and nome ~* 'or[cç]amentos? +pendentes?';
+  where nome ~* 'or[cç]amentos? +pendentes?';
 notify pgrst, 'reload schema';
