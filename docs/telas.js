@@ -154,3 +154,37 @@ ${novo(true)}${quadro(true) || '<p>Nenhum feriado municipal cadastrado neste ano
 <section class="card larga"><h2>Feriados nacionais e outros dias sem expediente em ${ano}</h2><p>Os nacionais já vêm prontos. Desmarque <b>Fechado</b> se a empresa trabalhar no dia; vale só para ${ano}. Para Carnaval, Corpus Christi, feriado estadual ou recesso, adicione a data.</p>
 ${novo(false)}${quadro(false)}</section></div>`};
 }
+
+/** metas: [{id, nome, origem}]; v: Map de código -> {itens: [apurar()], ...comissaoDe()}. */
+export function telaComissao({mesN, ano, falta, sql, parcial, metas, v, comVenda, metaMes, ativos, lista, nome, totais, anterior}) {
+  const trava = falta ? ' disabled' : '', op = l => l.map(([k, t]) => `<option value="${h(k)}">${h(t)}</option>`).join('');
+  const quando = `${MESES[mesN - 1].toLowerCase()} de ${ano}`, nomeMeta = new Map(metas.map(m => [m.id, m.nome])), ate = parcial ? ' até agora' : '';
+  const un = (o, x) => x == null ? '–' : R.ORIGENS[o][1] === 'R$' ? reais(x) : R.ORIGENS[o][1] === '%' ? pc(x) : num(x, x % 1 ? 2 : 0);
+  const cx = x => x == null ? '' : num(x, x % 1 ? 2 : 0), p2 = x => num(x, 2) + '%', temItens = [...v.values()].some(x => x.itens.length);
+  const campo = (n, x, rot, extra = '') => `<input name="${n}" value="${x}" inputmode="decimal" autocomplete="off" aria-label="${h(rot)}"${extra}${trava}>`;
+  const sit = b => b === null ? '–' : `<span class="selo ${b ? 'bom' : 'ruim'}">${b ? 'Bateu' : 'Não bateu'}</span>`;
+  const resumo = [...v].map(([c, x]) => `<tr data-regra="${h(c)}"><td>${h(nome(c))}<td>${reais(x.fat)}<td>${reais(x.metaMes)}<td>${sit(x.liberou)}
+<td>${campo('basica', num(x.basica, 2), `% da comissão básica, ${nome(c)}`)}<td>${campo('limite', num(x.limite, 2), `Limite do adicional em %, ${nome(c)}`)}
+<td><input type="checkbox" name="concorre" aria-label="${h(nome(c))} concorre ao adicional"${x.concorre ? ' checked' : ''}${trava}><td>${x.concorre ? `${p2(x.batido)} de ${p2(x.pesos)}` : '–'}<td>${reais(x.vBasica)}<td>${reais(x.vAdicional)}<td><b>${reais(x.total)}</b></tr>`).join('')
+    + totais(v).map(([n, l]) => { const s = k => reais(R.soma(l.map(x => x[k]))); return tr([h(n), s('fat'), '', '', '', '', '', '', s('vBasica'), s('vAdicional'), s('total')], 'total'); }).join('');
+  const linhas = [...v].map(([c, x]) => x.itens.map((i, k) => { const quem = `${nomeMeta.get(i.meta)}, ${nome(c)}`;
+    return `<tr data-ven="${h(c)}" data-meta="${i.meta}"><td>${k ? '' : h(nome(c))}<td class="tx">${h(nomeMeta.get(i.meta))}
+<td>${campo('alvo', cx(i.fixado), `Alvo de ${quem}`, i.origem === 'faturamento' && metaMes[c] ? ` placeholder="${cx(metaMes[c])}"` : '')}
+<td>${i.origem === 'manual' ? campo('resultado', cx(i.resultado), `Resultado de ${quem}`) : un(i.origem, i.resultado)}<td>${pc(i.pct)}
+<td>${i.batida === null ? `<span class="neg">falta ${i.alvo ? 'o resultado' : 'o alvo'}</span>` : sit(i.batida)}<td>${campo('peso', num(i.peso, 2), `Peso em % de ${quem}`)}
+<td><button type="button" data-tirar aria-label="Remover ${h(quem)}">Remover</button></tr>`; }).join('')).join('');
+  return {graf: {}, html: `${falta ? `<p class="alerta"><b>Falta um passo:</b> para usar esta aba, rode uma vez o arquivo <a href="${h(sql)}" target="_blank" rel="noopener">criar_tabelas.sql</a> no SQL Editor do Supabase e recarregue esta página.</p>` : ''}
+<p id="aviso" role="status" hidden></p><form id="comissoes"><section class="card"><h2>Comissão de ${quando}</h2><p>A básica é paga sempre. O adicional só é liberado para quem bate a meta de faturamento da aba Metas, e soma os pesos das metas batidas. Os percentuais são sobre o faturamento do vendedor e ficam guardados por mês; o mês seguinte começa com os do anterior.${parcial ? ' Mês em andamento: os valores mudam até o fechamento.' : ''}</p>
+${v.size ? `<div class="rola"><table class="metas curta denso"><thead><tr>${th(['Vendedor', 'Faturamento' + ate, 'Meta', 'Meta de faturamento', '% básica', 'Limite adicional %', 'Concorre ao adicional', 'Pesos batidos', 'Básica', 'Adicional', 'Comissão'])}</tr></thead><tbody>${resumo}</tbody></table></div>
+<div class="acoes"><button class="forte"${trava}>Salvar alterações</button></div>` : '<p>Nenhum vendedor com venda no mês.</p>'}</section>
+<section class="card"><h2>Metas do adicional por vendedor</h2><p>O alvo do faturamento, se ficar em branco, é a meta da aba Metas. A soma dos pesos vai até o limite de cada vendedor.</p>
+${temItens ? `<div class="rola"><table class="metas curta denso"><thead><tr><th>Vendedor<th class="tx">Meta<th>Alvo<th>Resultado${ate}<th>% atingido<th>Situação<th>Peso %<th></tr></thead><tbody>${linhas}</tbody></table></div>
+<div class="acoes"><button class="forte">Salvar alterações</button></div>` : `<p>Nenhuma meta escolhida neste mês.</p>${falta ? '' : `<div class="acoes"><button type="button" id="copiar">Copiar de ${anterior}</button></div>`}`}</section></form>
+<section class="grade folgas"><div class="card"><h2>Escolher meta para o vendedor</h2><p>O peso é a parte do adicional que a meta paga, como 0,10 ou 0,20.</p>
+<form id="lancar" class="novo"><label class="cresce">Vendedor<select name="ven" required${trava}><option value="">Escolha</option>${comVenda.length ? '<option value="*">Todos com venda no mês</option>' : ''}${op(lista.filter(([c]) => ativos.has(c)))}</select></label>
+<label class="cresce">Meta<select name="meta" required${trava}><option value="">${metas.length ? 'Escolha' : 'Cadastre uma meta antes'}</option>${op(metas.map(m => [m.id, m.nome]))}</select></label>
+<label>Alvo<input name="alvo" inputmode="decimal" autocomplete="off" size="10"${trava}></label><label>Peso %<input name="peso" inputmode="decimal" autocomplete="off" size="6" placeholder="0,20" required${trava}></label><button class="forte"${trava}>Adicionar</button></form></div>
+<div class="card"><h2>Cadastro de metas</h2><p>Diga de onde vem o resultado: do sistema, ou digitado por você a cada mês, como em ligações.</p>
+<form id="cadastro" class="novo"><label class="cresce">Nome<input name="nome" maxlength="60" placeholder="Ex.: Ligações" required${trava}></label><label>Resultado<select name="origem"${trava}>${op(Object.entries(R.ORIGENS).map(([k, [t]]) => [k, k === 'manual' ? t : `Do sistema: ${t.toLowerCase()}`]))}</select></label><button class="forte"${trava}>Cadastrar</button></form>
+${metas.length ? tabela(['Meta', 'Resultado', ''], metas.map(m => tr([h(m.nome), h(m.origem === 'manual' ? 'Digitado por mim' : `Do sistema: ${R.ORIGENS[m.origem][0].toLowerCase()}`), `<button type="button" data-apagar="${m.id}" aria-label="Remover a meta ${h(m.nome)}">Remover</button>`]))) : '<p>Nenhuma meta cadastrada.</p>'}</div></section>`};
+}

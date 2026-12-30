@@ -135,10 +135,30 @@ export function semanasAcumuladas(linhas, sem) {
   });
 }
 
+/** De onde vem o resultado de uma meta de comissão, e em que unidade. */
+export const ORIGENS = {faturamento: ['Faturamento', 'R$'], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], manual: ['Digitado por mim', '']};
+
+/** Uma meta de comissão com o resultado, o % atingido e se foi batida (nulo: falta o alvo ou o resultado).
+ *  x: indicadores do vendedor no mês; metaMes: a da aba Metas. */
+export function apurar(c, origem, x, metaMes) {
+  const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv};
+  const resultado = origem === 'manual' ? c.resultado : doSistema[origem], alvo = c.alvo ?? (origem === 'faturamento' ? metaMes ?? null : null);
+  const pronto = !!alvo && resultado !== null;
+  return {...c, origem, alvo, resultado, pct: pronto ? 100 * resultado / alvo : null, batida: pronto ? resultado >= alvo : null};
+}
+/** Comissão do vendedor: básica sempre, mais os pesos das metas batidas se ele bateu a meta de faturamento da aba Metas. */
+export function comissaoDe(fat, metaMes, {basica, limite, concorre = true}, itens) {
+  const cent = v => Math.round(v * 100) / 100, base = Math.max(0, fat), pesos = l => cent(soma(l.map(i => i.peso)));
+  const liberou = metaMes ? fat >= metaMes : null, batido = Math.min(limite, pesos(itens.filter(i => i.batida)));
+  const vBasica = cent(base * basica / 100), vAdicional = liberou && concorre ? cent(base * batido / 100) : 0;
+  return {fat, metaMes: metaMes ?? null, basica, limite, concorre, liberou, pesos: pesos(itens), batido, vBasica, vAdicional, total: cent(vBasica + vAdicional)};
+}
+
 /** "166.000,50", "166.000" ou "166000" em número; '' em null; inválido em NaN. */
-export function valorDigitado(s) {
-  s = s.replace(/[\sR$]/g, '');
+export const valorDigitado = s => numeroDigitado(s) || (Number.isNaN(numeroDigitado(s)) ? NaN : null);
+export function numeroDigitado(s) {
+  s = s.replace(/[\sR$%]/g, '');
   if (!s) return null;
   if (!/^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/.test(s)) return NaN;
-  return +s.replaceAll('.', '').replace(',', '.') || null;
+  return +s.replaceAll('.', '').replace(',', '.');
 }

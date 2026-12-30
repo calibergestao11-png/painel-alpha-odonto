@@ -4,9 +4,10 @@ import * as T from './telas.js';
 import { desenhar } from './graficos.js';
 
 const raiz = document.getElementById('raiz'), {h} = T, $ = s => raiz.querySelector(s);
-const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas', folgas: 'Feriados e férias'};
+const ABAS = {mes: 'Visão mês', semana: 'Visão semana', ano: 'Visão anual', dia: 'Visão diária', metas: 'Metas', folgas: 'Feriados e férias', comissao: 'Comissionamento'};
 const FUTURO = ['metas', 'folgas']; // abas de cadastro: por ano, e vão até o ano que vem
-const SQL_FOLGAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/criar_tabelas.sql';
+const SO_EDITA = [...FUTURO, 'comissao']; // abas que o login de consulta não vê
+const SQL_TABELAS = 'https://github.com/calibergestao11-png/painel-alpha-odonto/blob/main/supabase/criar_tabelas.sql';
 const cuiaba = (d, o) => d.toLocaleString('sv-SE', {timeZone: 'America/Cuiaba', ...o});
 const hojeAgora = () => cuiaba(new Date()).slice(0, 10);
 class Aviso extends Error {}
@@ -67,7 +68,7 @@ function doAno(ano) {
 
 // ---------------------------------------------------------------- estado, no endereço (#aba/ano/mês/período)
 function estado() {
-  const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) && (base.edita || !FUTURO.includes(a)) ? a : 'mes';
+  const [a, y, m, p] = location.hash.slice(1).split('/'), hoje = hojeAgora(), aba = Object.hasOwn(ABAS, a) && (base.edita || !SO_EDITA.includes(a)) ? a : 'mes';
   const ano = Math.min(+hoje.slice(0, 4) + (FUTURO.includes(aba) ? 1 : 0), Math.max(2000, +y || +hoje.slice(0, 4)));
   let mes = `${ano}-${String(Math.min(12, Math.max(1, +m || +hoje.slice(5, 7)))).padStart(2, '0')}`;
   if (mes > hoje.slice(0, 7)) mes = hoje.slice(0, 7);
@@ -104,10 +105,30 @@ function feriadosDoAno(ano) {
 const feriasDoAno = ano => base.folgas.ferias.filter(f => f.de <= `${ano}-12-31` && f.ate >= `${ano}-01-01`)
   .map(f => ({...f, nome: nome(f.ven), uteis: R.diasUteis(f.de, f.ate, extras())}));
 
+const mesAnterior = mes => R.somaDias(mes + '-01', -1).slice(0, 7);
+/** Comissão do mês já apurada. Só o login completo consegue ler. */
+async function comissoes({ano, mes, mesN, hoje}) {
+  let metas = [], linhas = [], regras = [], falta = false; const doMes = q => q.eq('mes', mes);
+  try { [metas, linhas, regras] = await Promise.all([ler('comissao_metas', ['nome']), ler('comissoes', ['ven', 'meta'], doMes), ler('comissao_regras', ['mes', 'ven'], q => q.lte('mes', mes))]); }
+  catch (e) { if (!semTabela(e)) throw e; falta = true; }
+  const [vendas, orcs] = await doAno(ano), x = new Map(), de = c => { if (!x.has(c)) x.set(c, R.vazio()); return x.get(c); };
+  for (const r of vendas) if (r.dia.startsWith(mes)) { const y = de(r.ven); y.valor += +r.valor; y.qtd += r.qtd; }
+  for (const o of orcs) if (o.mes.startsWith(mes)) de(o.ven).pend += o.pendentes;
+  const cal = R.calendario(mes, hoje, extras()), origem = new Map(metas.map(m => [m.id, m.origem])), regra = new Map(regras.map(r => [r.ven, r])), /* fica a mais recente até este mês */ metaMes = base.metas[mes] ?? {}, n = q => q === null ? null : +q;
+  const comVenda = [...x].filter(([c, y]) => y.qtd > 0 && c !== '').map(([c]) => c), ant = mesAnterior(mes), v = new Map();
+  const quem = [...new Set([...comVenda, ...linhas.map(l => l.ven)])].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
+  for (const c of quem) { const y = R.indicadores(de(c), cal), r = regra.get(c);
+    const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, origem.get(l.meta), y, metaMes[c]), fixado: n(l.alvo)}));
+    v.set(c, {itens, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === hoje.slice(0, 7), metas, comVenda, metaMes, nome, totais, v,
+    anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...await vendedoresDoAno(ano, hoje)};
+}
+
 async function montar(e, avisos) {
   const {aba, ano, mes, hoje} = e;
   if (aba === 'metas') return T.telaMetas({ano, metas: base.metas, ...await vendedoresDoAno(ano, hoje)});
-  if (aba === 'folgas') return T.telaFolgas({ano, falta: base.folgas.falta, sql: SQL_FOLGAS, feriados: feriadosDoAno(ano), ferias: feriasDoAno(ano), ...await vendedoresDoAno(ano, hoje)});
+  if (aba === 'folgas') return T.telaFolgas({ano, falta: base.folgas.falta, sql: SQL_TABELAS, feriados: feriadosDoAno(ano), ferias: feriasDoAno(ano), ...await vendedoresDoAno(ano, hoje)});
+  if (aba === 'comissao') { const d = await comissoes(e); return {...T.telaComissao(d), dados: d}; }
   const [vendas, orcs, todosAbertos] = await doAno(ano);
   if (base.edita && C.VENDEDOR_SEPARADO && ![...base.nomes.keys()].some(separado)) avisos.push(`Nenhum vendedor do cadastro começa com “${C.VENDEDOR_SEPARADO}”, então os totais com e sem ficam iguais. Corrija VENDEDOR_SEPARADO em config.js.`);
   const v = new Map(), pegar = (c, novo) => { if (!v.has(c)) v.set(c, novo()); return v.get(c); };
@@ -162,9 +183,10 @@ async function mostrar() {
 ${semMes ? '' : `<label>Mês<select id="mes">${T.MESES.map((m, i) => `<option value="${i + 1}"${i + 1 === mesN ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`}
 ${datas ? `<label>De<select id="de">${op(e.periodo?.de ?? dias[0])}</select></label><label>Até<select id="ate">${op(e.periodo?.ate ?? dias.at(-1))}</select></label>${p ? '<button id="inteiro" type="button">Mês inteiro</button>' : ''}` : ''}</form>
 <button id="tema" type="button"></button><button id="sair" type="button">Sair</button></header>
-<nav aria-label="Visões">${Object.entries(ABAS).filter(([k]) => base.edita || !FUTURO.includes(k)).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+<nav aria-label="Visões">${Object.entries(ABAS).filter(([k]) => base.edita || !SO_EDITA.includes(k)).map(([k, t]) => `<a href="${endereco(k, ano, mesN, p)}"${k === aba ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
 <main>${avisos.map(a => `<p class="alerta"><b>Atenção:</b> ${h(a)}</p>`).join('')}${tela ? tela.html : '<section class="card"><h2>Nenhuma venda no período</h2><p>Escolha outro mês ou ano.</p></section>'}</main>`;
     ligar(e);
+    if (aba === 'comissao') ligarComissao(tela.dados);
     if (recado && $('#aviso')) avisar(recado, true);
     recado = '';
     desenhar(tela?.graf ?? {});
@@ -208,36 +230,80 @@ function ligar({aba, ano, mesN}) {
   };
 }
 
+/** Grava na hora, lê de novo e redesenha a aba. */
+async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
+  alvo.disabled = true;
+  const {error} = await acao;
+  if (error) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !alvo.checked;
+    avisar(erros[error.code] ?? (error.code === '23505' ? 'Isso já está cadastrado.' : 'Não foi possível salvar. Confira a internet e tente de novo.')); return; }
+  try { await reler?.(); } catch (e) { falhar(e); return; }
+  recado = ok; mostrar();
+}
+
+function ligarComissao({mes, metas, v, comVenda, anterior}) {
+  const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,20 ou 166.000,00. O alvo não pode ser zero.';
+  // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
+  const campos = q => { const r = {}; let ruim = false;
+    for (const c of q.querySelectorAll('input')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const n = R.numeroDigitado(c.value), pct = c.name !== 'alvo' && c.name !== 'resultado';
+      const mau = Number.isNaN(n) || (pct && (n === null || n > 100)) || (c.name === 'alvo' && n === 0);
+      c.toggleAttribute('aria-invalid', mau); ruim ||= mau; r[c.name] = n; }
+    return ruim ? null : r; };
+  /** Tudo o que está na tela vai junto em qualquer gravação, para não perder o que foi digitado. novos: linhas a incluir; menos: linha que sai. */
+  const daTela = (novos = [], menos) => {
+    const lidas = (s, f) => [...raiz.querySelectorAll(s)].filter(q => q !== menos).map(q => { const r = campos(q); return r && {mes, ...f(q), ...r}; });
+    const regras = lidas('[data-regra]', q => ({ven: q.dataset.regra})), itens = lidas('#comissoes [data-meta]', q => ({ven: q.dataset.ven, meta: +q.dataset.meta, resultado: null}));
+    if ([...regras, ...itens].includes(null)) { avisar(ERRO); return null; }
+    const fora = novos.length === 1 && regras.find(r => r.ven === novos[0].ven && !r.concorre);
+    if (fora) { avisar(`${nome(fora.ven)} não concorre ao adicional. Marque “Concorre ao adicional” antes de escolher metas.`); return null; }
+    itens.push(...novos.filter(i => !regras.some(r => r.ven === i.ven && !r.concorre)));
+    for (const ven of new Set(itens.map(i => i.ven))) { const t = Math.round(100 * R.soma(itens.filter(i => i.ven === ven).map(i => i.peso))) / 100, max = regras.find(r => r.ven === ven)?.limite ?? 1;
+      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 2)}%, acima do limite de ${T.num(max, 2)}%.`); return null; } }
+    return {regras, itens}; };
+  const subir = async ({regras, itens}) => { const r = regras.length ? await tab('comissao_regras').upsert(regras) : {error: null};
+    return r.error || !itens.length ? r : tab('comissoes').upsert(itens); };
+  const depois = async (primeiro, d) => { const r = await primeiro; return r.error ? r : subir(d); };
+  $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };
+  $('#lancar').onsubmit = ev => { ev.preventDefault();
+    const c = ev.target.elements, r = campos(ev.target); if (!r) return avisar(ERRO);
+    const meta = +c.meta.value, vens = (c.ven.value === '*' ? comVenda : [c.ven.value]).filter(q => !v.get(q)?.itens.some(i => i.meta === meta));
+    if (!vens.length) return avisar(c.ven.value === '*' ? 'Todos já têm essa meta neste mês. Altere na tabela.' : `${nome(c.ven.value)} já tem essa meta neste mês. Altere na tabela.`);
+    const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, ...r})));
+    if (d) gravar(ev.submitter, subir(d), `Meta ${metas.find(m => m.id === meta).nome} adicionada para ${d.itens.filter(i => i.meta === meta && vens.includes(i.ven)).map(i => nome(i.ven)).join(', ')}.`); };
+  raiz.querySelectorAll('[data-tirar]').forEach(b => { const q = b.closest('tr');
+    b.onclick = () => { const d = daTela([], q); if (d) gravar(b, depois(tab('comissoes').delete().eq('mes', mes).eq('ven', q.dataset.ven).eq('meta', q.dataset.meta), d), 'Meta removida do vendedor neste mês.'); }; });
+  if ($('#copiar')) $('#copiar').onclick = async ev => { const b = ev.target, ant = t => tab(t).select('*').eq('mes', mesAnterior(mes)); b.disabled = true;
+    const [i, r] = await Promise.all([ant('comissoes'), ant('comissao_regras')]), novas = l => l.map(x => ({...x, mes}));
+    if (i.error || r.error || !i.data.length) { b.disabled = false; return avisar(i.error || r.error ? 'Não foi possível copiar. Confira a internet e tente de novo.' : `Não há metas de comissão em ${anterior}.`); }
+    gravar(b, subir({regras: novas(r.data), itens: novas(i.data).map(x => ({...x, resultado: null}))}), `Metas, pesos e percentuais de ${anterior} copiados. Os resultados digitados não vêm junto.`); };
+  $('#cadastro').onsubmit = ev => { ev.preventDefault();
+    const c = ev.target.elements, n = c.nome.value.trim(); if (!n) return avisar('Digite o nome da meta.');
+    const d = daTela(); if (d) gravar(ev.submitter, depois(tab('comissao_metas').insert({nome: n, origem: c.origem.value}), d), `Meta ${n} cadastrada.`, {erros: {23505: `Já existe uma meta chamada ${n}.`}}); };
+  raiz.querySelectorAll('[data-apagar]').forEach(b => { const m = metas.find(x => x.id === +b.dataset.apagar);
+    b.onclick = () => { const d = daTela(); if (d) gravar(b, depois(tab('comissao_metas').delete().eq('id', m.id), d), `Meta ${m.nome} removida.`, {erros: {23503: `${m.nome} está em uso em algum mês. Remova-a dos vendedores antes.`}}); }; });
+}
+
 function ligarFolgas(ano) {
   const feriados = feriadosDoAno(ano), ferias = feriasDoAno(ano), dia = d => `${T.dm(d)}/${d.slice(0, 4)}`, tab = t => sb.from('painel_' + t);
-  // Cada botão grava na hora. Depois lê de novo e redesenha a aba.
-  const gravar = async (alvo, acao, ok) => {
-    alvo.disabled = true;
-    const {error} = await acao;
-    if (error) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !alvo.checked;
-      avisar(error.code === '23505' ? 'Isso já está cadastrado.' : 'Não foi possível salvar. Confira a internet e tente de novo.'); return; }
-    try { base.folgas = await lerFolgas(); } catch (e) { falhar(e); return; }
-    recado = ok; mostrar();
-  };
+  const salvar = (alvo, acao, ok) => gravar(alvo, acao, ok, {reler: async () => { base.folgas = await lerFolgas(); }});
   $('#ferias').onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, x = {ven: c.ven.value, de: c.de.value, ate: c.ate.value};
     if (x.ate < x.de) return avisar('A data final das férias é anterior à inicial.');
     if ((Date.parse(x.ate) - Date.parse(x.de)) / 864e5 > 366) return avisar('O período passa de um ano. Confira as datas.');
     const j = base.folgas.ferias.find(f => f.ven === x.ven && f.de <= x.ate && f.ate >= x.de);
     if (j) return avisar(`${nome(x.ven)} já tem férias de ${dia(j.de)} a ${dia(j.ate)}. Remova esse período antes de cadastrar outro que coincida.`);
-    gravar(ev.submitter, tab('ferias').insert(x), `Férias de ${nome(x.ven)} salvas: ${dia(x.de)} a ${dia(x.ate)}.`); };
+    salvar(ev.submitter, tab('ferias').insert(x), `Férias de ${nome(x.ven)} salvas: ${dia(x.de)} a ${dia(x.ate)}.`); };
   raiz.querySelectorAll('.feriado').forEach(q => { q.onsubmit = ev => { ev.preventDefault();
     const c = ev.target.elements, d = c.data.value, n = c.nome.value.trim(), chave = c.repete.value ? d.slice(5) : d;
     if (!n) return avisar('Digite o nome do feriado.');
     const j = feriadosDoAno(+d.slice(0, 4)).find(f => f.data === d);
     if (j) return avisar(`${dia(d)} já está na lista: ${j.nome}.`);
-    gravar(ev.submitter, tab('feriados').insert({dia: chave, nome: n, fecha: true, municipal: !!q.dataset.municipal}), `${n} salvo em ${c.repete.value ? T.dm(d) + ', todo ano' : dia(d)}.`); }; });
+    salvar(ev.submitter, tab('feriados').insert({dia: chave, nome: n, fecha: true, municipal: !!q.dataset.municipal}), `${n} salvo em ${c.repete.value ? T.dm(d) + ', todo ano' : dia(d)}.`); }; });
   raiz.querySelectorAll('[data-ferias]').forEach(b => { const f = ferias[b.dataset.ferias];
-    b.onclick = () => gravar(b, tab('ferias').delete().eq('ven', f.ven).eq('de', f.de), `Férias de ${f.nome} removidas.`); });
+    b.onclick = () => salvar(b, tab('ferias').delete().eq('ven', f.ven).eq('de', f.de), `Férias de ${f.nome} removidas.`); });
   raiz.querySelectorAll('[data-feriado]').forEach(b => { const f = feriados[b.dataset.feriado];
-    b.onclick = () => gravar(b, tab('feriados').delete().eq('dia', f.chave), `${f.nome} removido.`); });
+    b.onclick = () => salvar(b, tab('feriados').delete().eq('dia', f.chave), `${f.nome} removido.`); });
   raiz.querySelectorAll('[data-dia]').forEach(b => { const f = feriados[b.dataset.dia];
-    b.onchange = () => gravar(b, b.checked ? tab('feriados').delete().eq('dia', f.data) : tab('feriados').upsert({dia: f.data, nome: f.nome, fecha: false}),
+    b.onchange = () => salvar(b, b.checked ? tab('feriados').delete().eq('dia', f.data) : tab('feriados').upsert({dia: f.data, nome: f.nome, fecha: false}),
       `${dia(f.data)}, ${f.nome}: ${b.checked ? 'fechado' : 'dia de trabalho'}.`); });
 }
 

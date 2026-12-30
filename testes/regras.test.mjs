@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendario, comFerias, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -58,5 +58,16 @@ test('meta por mês', () => {
   const q = metaPorMes([l([100, 80, 30], [0, 100, 100], [0, 100, 50]), l([50, 60, 40], [0, 40, 0], [0, 40, 0])]);
   assert.deepEqual(q.meses.slice(0, 3), [{meta: null, valor: 150, deveria: null, pct: null, gap: null}, {meta: 140, valor: 140, deveria: 140, pct: 100, gap: 0}, {meta: 100, valor: 70, deveria: 50, pct: 70, gap: 20}]);
   assert.deepEqual([q.com, q.total.meta, q.total.valor, q.total.gap], [2, 240, 210, 20]); assert.equal(metaPorMes([l([1, 1, 1], [0, 0, 0], [0, 0, 0])]).total, null);
+});
+test('comissão', () => {
+  const x = {valor: 200000, qtd: 50, ticket: 4000, conv: 90}, a = (m, o, meta) => R(apurar({alvo: null, resultado: null, ...m}, o, x, meta)), R = r => [r.alvo, r.batida];
+  assert.deepEqual(a({}, 'faturamento', 200000), [200000, true]); assert.deepEqual(a({}, 'faturamento'), [null, null]); assert.deepEqual(a({alvo: 210000}, 'faturamento', 1), [210000, false]);
+  assert.deepEqual(a({alvo: 100, resultado: 0}, 'manual'), [100, false]); assert.deepEqual(a({alvo: 100}, 'manual'), [100, null]); assert.deepEqual(a({alvo: 85}, 'conversao'), [85, true]);
+  // Pesos 0,10 + 0,20 batidos e 0,70 não batido, sobre 200.000: 600 de adicional, só se bateu a meta de faturamento.
+  const itens = [{peso: .1, batida: true}, {peso: .2, batida: true}, {peso: .7, batida: false}], c = (meta, b = 0) => comissaoDe(200000, meta, {basica: b, limite: 1}, itens);
+  assert.deepEqual([c(150000).liberou, c(150000).batido, c(150000).pesos, c(150000).total], [true, .3, 1, 600]);
+  assert.deepEqual([c(250000, 2).liberou, c(250000, 2).total], [false, 4000]); assert.deepEqual([c(undefined).liberou, c(undefined).total], [null, 0]);
+  assert.equal(comissaoDe(200000, 150000, {basica: 2, limite: 1, concorre: false}, itens).total, 4000);
+  assert.equal(c(200000, 2).total, 4600); assert.equal(comissaoDe(-50, 10, {basica: 2, limite: 1}, []).total, 0);
 });
 test('variação mês a mês', () => assert.deepEqual(variacoes([100, 150, 75, 0, 50]), [null, 50, -50, -100, null]));

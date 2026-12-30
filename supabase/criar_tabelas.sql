@@ -108,6 +108,42 @@ end $$;
 revoke all on function public.painel_salvar_metas(integer, jsonb) from public, anon;
 grant execute on function public.painel_salvar_metas(integer, jsonb) to authenticated;
 
+-- Comissionamento: só o login completo lê e altera.
+-- origem: de onde vem o resultado. 'manual' = digitado na tela.
+create table if not exists public.painel_comissao_metas (
+  id bigint generated always as identity primary key,
+  nome text not null unique check (length(nome) between 1 and 60),
+  origem text not null check (origem in ('faturamento','pedidos','ticket','conversao','manual')));
+-- alvo nulo em faturamento: vale a meta da aba Metas. resultado: só nas manuais.
+-- peso: quanto a meta batida paga, em % do faturamento do vendedor.
+create table if not exists public.painel_comissoes (
+  mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
+  meta bigint not null references public.painel_comissao_metas (id),
+  alvo numeric(14,2) check (alvo > 0), peso numeric(5,2) not null check (peso between 0 and 100),
+  resultado numeric(14,2) check (resultado >= 0),
+  primary key (mes, ven, meta));
+-- basica: % pago sempre. limite: % adicional máximo, liberado só para quem bate a meta de faturamento.
+-- concorre = false: o vendedor fica fora do adicional.
+create table if not exists public.painel_comissao_regras (
+  mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
+  basica numeric(5,2) not null default 0 check (basica between 0 and 100),
+  limite numeric(5,2) not null default 1 check (limite between 0 and 100),
+  concorre boolean not null default true,
+  primary key (mes, ven));
+do $$
+declare t text;
+begin
+  foreach t in array array['comissao_metas','comissoes','comissao_regras'] loop
+    execute format('alter table public.painel_%s enable row level security', t);
+    execute format('revoke all on public.painel_%s from anon, authenticated', t);
+    execute format('drop policy if exists editar on public.painel_%s', t);
+    execute format('create policy editar on public.painel_%s for all to authenticated
+                    using ((select painel_interno.edita()))
+                    with check ((select painel_interno.edita()))', t);
+    execute format('grant select, insert, update, delete on public.painel_%s to authenticated', t);
+  end loop;
+end $$;
+
 -- Carga completa, em uma transação: o painel vê a anterior inteira ou a nova inteira.
 create or replace function public.painel_gravar_carga(carga jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
