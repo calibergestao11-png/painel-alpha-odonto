@@ -251,19 +251,19 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
   alvo.disabled = true;
   const {error} = await acao;
   if (error) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !alvo.checked;
-    avisar(erros[error.code] ?? (error.code === '23505' ? 'Isso já está cadastrado.' : error.code === 'PGRST204' ? 'Falta atualizar o banco do painel: rode o SQL mais recente do comissionamento no Supabase.' : 'Não foi possível salvar. Confira a internet e tente de novo.')); return; }
+    avisar(erros[error.code] ?? (error.code === '23505' ? 'Isso já está cadastrado.' : error.code === 'CASAS' ? 'O banco arredondou os percentuais para duas casas. Rode no Supabase o SQL das três casas e salve de novo.' : error.code === 'PGRST204' ? 'Falta atualizar o banco do painel: rode o SQL mais recente do comissionamento no Supabase.' : 'Não foi possível salvar. Confira a internet e tente de novo.')); return; }
   try { await reler?.(); } catch (e) { falhar(e); return; }
   recado = ok; mostrar();
 }
 
 function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
-  const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,20 ou 166.000,00. O alvo não pode ser zero, e a meta semanal precisa de ao menos uma semana marcada.';
+  const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,125 ou 166.000,00. Percentuais vão até três casas. O alvo não pode ser zero, e a meta semanal precisa de ao menos uma semana marcada.';
   const semanal = id => metas.find(m => m.id === id).origem === 'semanas', maximo = i => i.peso * (!semanal(i.meta) ? 1 : (v.get(i.ven)?.validas ?? semanas.map((_, k) => k + 1)).filter(k => !i.semanas || i.semanas.includes(k)).length);
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
   const campos = q => { const r = {}; let ruim = false; const caixas = [...q.querySelectorAll('[data-semana]')], marcadas = caixas.filter(c => c.checked && !c.closest('[hidden]'));
     if (caixas.length && !caixas[0].closest('[hidden]')) { r.semanas = marcadas.length === caixas.length ? null : marcadas.map(c => +c.dataset.semana);
       ruim = !marcadas.length; caixas.forEach(c => c.toggleAttribute('aria-invalid', ruim)); }
-    for (const c of q.querySelectorAll('input:not([data-semana])')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const n = R.numeroDigitado(c.value), pct = c.name !== 'alvo' && c.name !== 'resultado';
+    for (const c of q.querySelectorAll('input:not([data-semana])')) { if (c.type === 'checkbox') { r[c.name] = c.checked; continue; } const pct = c.name !== 'alvo' && c.name !== 'resultado', n = (pct ? R.percentualDigitado : R.numeroDigitado)(c.value);
       const mau = Number.isNaN(n) || (pct && (n === null || n > 100)) || (c.name === 'alvo' && n === 0);
       c.toggleAttribute('aria-invalid', mau); ruim ||= mau; r[c.name] = n; }
     return ruim ? null : r; };
@@ -275,13 +275,17 @@ function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
     const fora = novos.length === 1 && regras.find(r => r.ven === novos[0].ven && !r.concorre);
     if (fora) { avisar(`${nome(fora.ven)} não concorre ao adicional. Marque “Concorre ao adicional” antes de escolher metas.`); return null; }
     itens.push(...novos.filter(i => !regras.some(r => r.ven === i.ven && !r.concorre)));
-    for (const ven of new Set(itens.map(i => i.ven))) { const t = Math.round(100 * R.soma(itens.filter(i => i.ven === ven).map(maximo))) / 100, max = regras.find(r => r.ven === ven)?.limite ?? 1;
-      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 2)}%, acima do limite de ${T.num(max, 2)}%.${itens.some(i => i.ven === ven && semanal(i.meta)) ? ' A meta semanal conta o peso de cada semana marcada.' : ''}`); return null; } }
+    for (const ven of new Set(itens.map(i => i.ven))) { const t = R.arred(R.soma(itens.filter(i => i.ven === ven).map(maximo))), max = regras.find(r => r.ven === ven)?.limite ?? 1;
+      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 3)}%, acima do limite de ${T.num(max, 3)}%.${itens.some(i => i.ven === ven && semanal(i.meta)) ? ' A meta semanal conta o peso de cada semana marcada.' : ''}`); return null; } }
     return {regras, itens}; };
+  /** Grava e confere o que ficou: um banco sem a última atualização arredonda os percentuais para duas casas. */
+  const guardar = async (t, l, pcts) => { if (!l.length) return {error: null};
+    const r = await tab(t).upsert(l).select(['mes', 'ven', ...(t === 'comissoes' ? ['meta'] : []), ...pcts].join());
+    return !r.error && r.data.some(g => { const e = l.find(x => x.ven === g.ven && x.meta === g.meta); return e && pcts.some(k => +g[k] !== +e[k]); }) ? {error: {code: 'CASAS'}} : r; };
   // Sem a coluna das semanas no banco, o resto continua salvando; só a escolha de semanas depende dela.
   const subir = async ({regras, itens}) => { if (!comEscolha && itens.every(i => !i.semanas)) itens = itens.map(({semanas, ...i}) => i);
-     const r = regras.length ? await tab('comissao_regras').upsert(regras) : {error: null};
-    return r.error || !itens.length ? r : tab('comissoes').upsert(itens); };
+     const r = await guardar('comissao_regras', regras, ['basica', 'limite']);
+    return r.error || !itens.length ? r : guardar('comissoes', itens, ['peso']); };
   const depois = async (primeiro, d) => { const r = await primeiro; return r.error ? r : subir(d); };
   $('#comissoes').onsubmit = ev => { ev.preventDefault(); const d = daTela(); if (d) gravar(ev.submitter, subir(d), 'Alterações salvas.'); };
   $('#lancar').onsubmit = ev => { ev.preventDefault();

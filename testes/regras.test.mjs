@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, percentualDigitado, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -99,4 +99,10 @@ test('só as semanas escolhidas pagam e contam para o limite', () => {
   const x = {semanas: {batidas: [1, 2, 4], validas: [1, 2, 4, 5]}, semanasDoMes: 5}, a = (semanas, y = x) => { const r = apurar({alvo: null, peso: .1, semanas}, 'semanas', y); return [r.resultado, r.total, r.batida, +r.ganho.toFixed(2), +r.maximo.toFixed(2)]; };
   assert.deepEqual(a(null), [3, 4, true, .3, .4]); assert.deepEqual(a([1, 5]), [1, 2, true, .1, .2]); assert.deepEqual(a([5]), [0, 1, false, 0, .1]);
   assert.deepEqual(a([3]), [0, 0, false, 0, 0]); assert.deepEqual(a([1, 2], {semanas: null, semanasDoMes: 5}), [null, 2, null, 0, .2]);
+});
+
+test('percentuais com três casas', () => {
+  assert.deepEqual(['0,125', '0.125', '0.100', '1', '', '0,1255', 'x'].map(percentualDigitado), [.125, .125, .1, 1, null, NaN, NaN]);
+  const i = apurar({alvo: 1, peso: .125, resultado: 1}, 'manual', {}), r = comissaoDe(200000, 100000, {basica: 1.125, limite: 1}, [i, i, i]);
+  assert.deepEqual([r.pesos, r.batido, r.vBasica, r.vAdicional], [.375, .375, 2250, 750]);
 });

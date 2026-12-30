@@ -171,12 +171,19 @@ export function apurar(c, origem, x, metaMes) {
 }
 /** Comissão do vendedor: básica sempre, mais os pesos das metas batidas se ele bateu a meta de faturamento da aba Metas. */
 export function comissaoDe(fat, metaMes, {basica, limite, concorre = true}, itens) {
-  const cent = v => Math.round(v * 100) / 100, base = Math.max(0, fat), pesos = k => cent(soma(itens.map(i => i[k])));
+  const cent = v => Math.round(v * 100) / 100, base = Math.max(0, fat), pesos = k => arred(soma(itens.map(i => i[k])));
   const liberou = metaMes ? fat >= metaMes : null, batido = Math.min(limite, pesos('ganho'));
   const vBasica = cent(base * basica / 100), vAdicional = liberou && concorre ? cent(base * batido / 100) : 0;
   return {fat, metaMes: metaMes ?? null, basica, limite, concorre, liberou, pesos: pesos('maximo'), batido, vBasica, vAdicional, total: cent(vBasica + vAdicional)};
 }
 
+/** Percentuais da comissão têm três casas, como 0,125. */
+export const arred = p => Math.round(p * 1000) / 1000;
+/** Percentual digitado; aceita vírgula ou ponto: "0,125", "0.125". '' em null; inválido em NaN. */
+export function percentualDigitado(s) {
+  s = s.replace(/[\s%]/g, '');
+  return !s ? null : /^\d+([.,]\d{1,3})?$/.test(s) ? +s.replace(',', '.') : NaN;
+}
 /** "166.000,50", "166.000" ou "166000" em número; '' em null; inválido em NaN. */
 export const valorDigitado = s => numeroDigitado(s) || (Number.isNaN(numeroDigitado(s)) ? NaN : null);
 export function numeroDigitado(s) {

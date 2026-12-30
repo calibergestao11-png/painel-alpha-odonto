@@ -122,7 +122,7 @@ alter table public.painel_comissao_metas add constraint painel_comissao_metas_or
 create table if not exists public.painel_comissoes (
   mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
   meta bigint not null references public.painel_comissao_metas (id),
-  alvo numeric(14,2) check (alvo > 0), peso numeric(5,2) not null check (peso between 0 and 100),
+  alvo numeric(14,2) check (alvo > 0), peso numeric(6,3) not null check (peso between 0 and 100),
   resultado numeric(14,2) check (resultado >= 0),
   primary key (mes, ven, meta));
 -- semanas: as que valem na meta semanal, como {1,3}. Nulo: todas.
@@ -131,10 +131,13 @@ alter table public.painel_comissoes add column if not exists semanas smallint[];
 -- concorre = false: o vendedor fica fora do adicional.
 create table if not exists public.painel_comissao_regras (
   mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
-  basica numeric(5,2) not null default 0 check (basica between 0 and 100),
-  limite numeric(5,2) not null default 1 check (limite between 0 and 100),
+  basica numeric(6,3) not null default 0 check (basica between 0 and 100),
+  limite numeric(6,3) not null default 1 check (limite between 0 and 100),
   concorre boolean not null default true,
   primary key (mes, ven));
+-- Percentuais com três casas, como 0,125.
+alter table public.painel_comissoes alter column peso type numeric(6,3);
+alter table public.painel_comissao_regras alter column basica type numeric(6,3), alter column limite type numeric(6,3);
 do $$
 declare t text;
 begin
