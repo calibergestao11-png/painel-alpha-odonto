@@ -116,8 +116,12 @@ async function comissoes({ano, mes, mesN, hoje}) {
   // Clientes novos: nulo enquanto a tabela não existe ou nunca foi carregada.
   const novos = await ler('novos', ['mes', 'ven'], q => q.gte('mes', `${ano - 1}-01`)).catch(e => { if (!semTabela(e)) throw e; return []; });
   const clientes = new Map(novos.filter(r => r.mes === mes).map(r => [r.ven, r]));
-  // Lucratividade: nulo enquanto a tabela não existe.
-  const lucro = await ler('lucro', ['ven'], doMes).catch(e => { if (!semTabela(e)) throw e; return null; });
+  // Lucratividade dos seis meses até o escolhido, ou até o atual se ele ainda não começou. Nula enquanto a tabela não existe.
+  const seis = R.ultimosMeses(mes < hoje.slice(0, 7) ? mes : hoje.slice(0, 7), 6);
+  const lucros = await ler('lucro', ['mes', 'ven'], q => q.gte('mes', seis[0]).lte('mes', seis[5])).catch(e => { if (!semTabela(e)) throw e; return null; });
+  const lucro = lucros?.filter(l => l.mes === mes), porVen = new Map();
+  for (const l of lucros ?? []) { if (!porVen.has(l.ven)) porVen.set(l.ven, {l: [], ordem: 0}); const y = porVen.get(l.ven); y.l.push(l); y.ordem += +l.faturado; }
+  const margens = {meses: seis, atual: hoje.slice(0, 7), semCusto: R.foraDaMargem(lucros ?? []), v: ordenar([...porVen].filter(([, y]) => y.ordem > 0))};
   const [vendas, orcs] = await doAno(ano), x = new Map(), de = c => { if (!x.has(c)) x.set(c, R.vazio()); return x.get(c); };
   for (const r of vendas) if (r.dia.startsWith(mes)) { const y = de(r.ven); y.valor += +r.valor; y.qtd += r.qtd; y.dias[r.dia] = {valor: +r.valor}; }
   for (const o of orcs) if (o.mes.startsWith(mes)) de(o.ven).pend += o.pendentes;
@@ -134,7 +138,7 @@ async function comissoes({ano, mes, mesN, hoje}) {
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
     const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, porId.get(l.meta).origem, mes > atual ? {...y, pend: null} : y, metaMes[c], R.menosMelhor(porId.get(l.meta))), fixado: n(l.alvo)}));
     v.set(c, {itens, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
-  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, corrigidas, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), desatualizado: metas.some(m => !('menor' in m)), faltaSql: !falta && (!lucro || metas.some(m => !('menor' in m))), semCusto: R.foraDaMargem(lucro ?? []), sqlNovo: SQL_TABELAS.replace('criar_tabelas', 'comissao_atualizacao'), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
+  return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, corrigidas, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), desatualizado: metas.some(m => !('menor' in m)), faltaSql: !falta && (!lucro || metas.some(m => !('menor' in m))), semCusto: R.foraDaMargem(lucro ?? []), margens, sqlNovo: SQL_TABELAS.replace('criar_tabelas', 'comissao_atualizacao'), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
     anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
 
