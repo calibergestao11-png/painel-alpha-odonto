@@ -148,7 +148,7 @@ export const menosMelhor = m => m?.origem === 'pendentes' || !!m?.menor;
 /** Meta de orçamentos pendentes cadastrada com outro resultado, em que mais é melhor: pelo nome, dá para saber que é engano. */
 export const eraPendentes = m => !menosMelhor(m) && /or[cç]amento.*(pendente|abert)/i.test(m.nome.normalize('NFC'));
 /** De onde vem o resultado de uma meta de comissão, e em que unidade. */
-export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], pendentes: ['Orçamentos pendentes', ''], manual: ['Digitado por mim', '']};
+export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], pendentes: ['Orçamentos pendentes', ''], margem: ['Margem de lucro', '%'], manual: ['Digitado por mim', '']};
 
 /** Semanas em que o vendedor bateu a meta da própria semana (a do mês pelos dias úteis dele nela). Nulo sem meta no mês.
  *  linha: {meta, cal, dias}. Semana sem dia útil para ele vai em ferias. */
@@ -164,7 +164,7 @@ export function semanasBatidas({meta, cal, dias}, semanas) {
  *  Em semanas batidas, o peso vale por semana, e não há alvo. c.semanas: as escolhidas, como [1, 3]; nulo, todas.
  *  x: indicadores do vendedor no mês; metaMes: a da aba Metas. */
 export function apurar(c, origem, x, metaMes, menor = origem === 'pendentes') {
-  const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv, cadastros: x.cadastros ?? null, novos: x.novos ?? null, pendentes: x.pend ?? null};
+  const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv, cadastros: x.cadastros ?? null, novos: x.novos ?? null, pendentes: x.pend ?? null, margem: x.margem ?? null};
   if (origem === 'semanas') { const vale = i => !c.semanas || c.semanas.includes(i), das = k => x.semanas?.[k].filter(vale) ?? [];
     // Semana inteira de férias não tem meta: é paga se o vendedor bateu a meta de faturamento do mês.
     const batidas = das('batidas'), ferias = das('ferias'), pagas = !!metaMes && x.valor >= metaMes, n = x.semanas ? batidas.length + (pagas ? ferias.length : 0) : null;
@@ -173,6 +173,16 @@ export function apurar(c, origem, x, metaMes, menor = origem === 'pendentes') {
   const resultado = origem === 'manual' ? c.resultado : doSistema[origem], alvo = c.alvo ?? (origem === 'faturamento' ? metaMes ?? null : null);
   const pronto = (menor ? alvo !== null : !!alvo) && resultado !== null, batida = pronto ? (menor ? resultado <= alvo : resultado >= alvo) : null;
   return {...c, origem, menor, alvo, resultado, pct: pronto && !menor ? 100 * resultado / alvo : null, batida, ganho: batida ? c.peso : 0, maximo: c.peso};
+}
+/** Margem bruta em %, das linhas {faturado, custo}. Nula sem faturamento com custo. */
+export function margem(l) {
+  const fat = soma(l.map(x => +x.faturado));
+  return fat > 0 ? 100 * (1 - soma(l.map(x => +x.custo)) / fat) : null;
+}
+/** Parte do faturamento, em %, que ficou fora da margem por não ter custo. */
+export function foraDaMargem(l) {
+  const s = k => soma(l.map(x => +x[k])), tudo = s('faturado') + s('sem_custo');
+  return tudo > 0 ? 100 * s('sem_custo') / tudo : 0;
 }
 /** Comissão do vendedor: básica sempre, mais os pesos das metas batidas se ele bateu a meta de faturamento da aba Metas. */
 export function comissaoDe(fat, metaMes, {basica, limite, concorre = true}, itens) {

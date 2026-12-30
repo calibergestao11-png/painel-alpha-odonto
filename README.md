@@ -51,6 +51,7 @@ Página de acompanhamento de vendas e metas, publicada pelo GitHub Pages. Os dad
 - Semanas batidas: conta as semanas em que o vendedor alcançou a meta da própria semana (a do mês proporcional aos dias úteis dele nela). Dá para marcar quais semanas valem; cada uma delas que for batida paga o peso. Semana inteira de férias é paga se o vendedor bater a meta de faturamento do mês.
 - Clientes novos (metas de comissão): cadastrados no mês, sem fornecedores (tipo F). “Novos clientes cadastrados” conta para o vendedor do primeiro movimento do cliente (venda, pedido ou orçamento) até o fim do mês; quem não tem nenhum fica sem vendedor. “Venda para novos clientes” conta quantos deles compraram no próprio mês, para quem fez a primeira venda. Cada cliente conta uma vez.
 - Orçamentos pendentes (meta de comissão): os feitos no mês e ainda em aberto. Bate quem fica no alvo ou abaixo, e o alvo pode ser zero. Metas digitadas também podem ser do tipo “menos é melhor”.
+- Margem de lucro (meta de comissão): (faturamento − custo) ÷ faturamento, por vendedor da nota. O custo é o do dia da venda, gravado no item (VALORFINANCEIRO). Itens sem custo ficam fora dos dois lados, e devoluções descontam faturamento e custo. É margem bruta: não desconta impostos, taxas nem comissão. Só o login completo lê, também no banco.
 - Ano contra ano: cada mês contra o mesmo mês do ano anterior. O mês em andamento e o acumulado vão até o mesmo dia nos dois anos (o último com vendas carregadas).
 - Média diária: realizado até ontem ÷ dias úteis passados. Projeção: média × dias úteis do mês.
 

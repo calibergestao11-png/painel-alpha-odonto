@@ -116,6 +116,21 @@ def ler(con):
              AND m.DATAEMISSAO < LAST_DAY(c.DATACRIACAO) + INTERVAL 1 DAY
            WHERE c.CODEMPRESA = %s AND c._removido_em IS NULL AND c.DATACRIACAO IS NOT NULL AND COALESCE(c.TIPO,'') <> 'F'
            ORDER BY m.DATAEMISSAO, m.IDMOV""", [VENDA + PEDIDO + ORCAMENTO, EMPRESA])
+    # Lucratividade por mês e vendedor. VALORFINANCEIRO do item é o custo dele no dia da venda. O líquido da nota é
+    # dividido entre os itens com e sem custo pelo valor deles; devolução desconta o faturamento e o custo.
+    lucro = consulta(
+        f"""SELECT DATE_FORMAT(DATAEMISSAO, '%%Y-%%m'), COALESCE(CODVEN1,''),
+                   SUM(IF(CODTMV IN %s, 1, -1) * {LIQUIDO} * com / tudo), SUM(IF(CODTMV IN %s, 1, -1) * custo),
+                   SUM(IF(CODTMV IN %s, 1, -1) * {LIQUIDO} * (tudo - com) / tudo)
+            FROM erp_tmov JOIN (
+              SELECT IDMOV, SUM(IF(custo > 0, valor, 0)) com, SUM(valor) tudo, SUM(custo) custo FROM (
+                SELECT IDMOV, COALESCE(QUANTIDADE,0) * COALESCE(PRECOUNITARIO,0) - COALESCE(VALORDESC,0) valor,
+                       GREATEST(COALESCE(VALORFINANCEIRO,0), 0) custo
+                FROM erp_tmovitens WHERE CODEMPRESA = %s AND _removido_em IS NULL) i
+              GROUP BY IDMOV) itens USING (IDMOV)
+            WHERE {ATIVO} AND CODTMV IN %s AND DATAEMISSAO IS NOT NULL AND tudo > 0
+            GROUP BY 1, 2""",
+        [VENDA, VENDA, VENDA, EMPRESA, EMPRESA, VENDA + DEVOLUCAO])
     origem = consulta("SELECT MAX(_atualizado_em) FROM erp_tmov", [])[0][0]
     if not vendas:
         raise Falha("a consulta de vendas voltou vazia; nada foi alterado no Supabase")
@@ -128,6 +143,7 @@ def ler(con):
         "abertos": [{"id": i, "data": d, "cliente": clientes.get(c) or "Sem cliente", "ven": v, "valor": x}
                     for i, d, c, v, x in abertos],
         "novos": novos_clientes(novos),
+        "lucro": [{"mes": m, "ven": v, "faturado": f, "custo": c, "sem_custo": s} for m, v, f, c, s in lucro],
         "origem_em": origem,
     }
 
@@ -170,12 +186,13 @@ def main():
         carga = ler(con)
     finally:
         con.close()
-    novos = carga.pop("novos")
+    extras = {k: carga.pop(k) for k in ("novos", "lucro")}  # só o login completo lê
     gravar(env, "painel_gravar_carga", {"carga": carga})
-    try:
-        gravar(env, "painel_gravar_novos", {"novos": novos})
-    except SemFuncao:
-        print("Aviso: clientes novos não gravados; rode o SQL mais recente do comissionamento no Supabase.")
+    for nome, linhas in extras.items():
+        try:
+            gravar(env, "painel_gravar_" + nome, {nome: linhas})
+        except SemFuncao:
+            print(f"Aviso: painel_{nome} não gravado; rode comissao_atualizacao.sql no Supabase.")
     print("Carga concluída:", ", ".join(f"{len(v)} linhas de {k}" for k, v in carga.items() if isinstance(v, list)))
 
 
