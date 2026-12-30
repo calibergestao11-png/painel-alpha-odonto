@@ -138,30 +138,18 @@ def main():
     def q(sql, args=None):
         c.execute(sql, args)
         return c.fetchall()
-    for t in ("erp_gusuarios", "erp_tvendedor", "erp_tvendedorcompl", "erp_fcfocompl", "erp_fcfohist", "erp_glogsistema"):
-        print("colunas", t, " ".join(x[0] for x in q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION", [t])))
-    cli = q("SELECT CODCFO, DATE(DATACRIACAO), COALESCE(TRIM(CREDITO_USUARIO),''), COALESCE(CODVENULTMOV,''), COALESCE(TIPO,'') FROM erp_fcfo WHERE CODEMPRESA=1 AND _removido_em IS NULL AND DATACRIACAO >= '2026-01-01'")
-    mov = q("SELECT m.CODCFO, DATE(m.DATAEMISSAO), m.CODTMV, COALESCE(m.CODVEN1,'') FROM erp_tmov m JOIN erp_fcfo f ON f.CODCFO=m.CODCFO AND f.CODEMPRESA=1 AND f._removido_em IS NULL AND f.DATACRIACAO>='2026-01-01' WHERE m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.DATAEMISSAO IS NOT NULL ORDER BY m.DATAEMISSAO, m.IDMOV")
-    from collections import Counter, defaultdict
-    por, vend = defaultdict(list), dict(q("SELECT CODVEN, TRIM(NOME) FROM erp_tvendedor WHERE CODEMPRESA=1"))
-    for c, d, t, v in mov:
-        por[c].append((d, t, v))
-    n = len(cli)
-    print("tipos de cliente entre os novos:", sorted(Counter(faixa(k, n) for k in Counter(x[4] for x in cli).values()).items()))
-    qq = [(c, d, u, por[c]) for c, d, u, _, _ in cli]
-    print("com venda ou orçamento/pedido com vendedor, em qualquer data:", faixa(sum(any(t in ("2.2.04", "2.1.03", "2.1.01") and v for _, t, v in m) for *_, m in qq), n))
-    print("idem no mês do cadastro:", faixa(sum(any(t in ("2.2.04", "2.1.03", "2.1.01") and v and str(x)[:7] == str(d)[:7] for x, t, v in m) for _, d, _, m in qq), n))
-    print("sem nenhum movimento:", faixa(sum(not m for *_, m in qq), n))
-    print("só com movimento de compra (fornecedor):", faixa(sum(bool(m) and all(t.startswith("1.") for _, t, _ in m) for *_, m in qq), n))
-    dom = defaultdict(Counter)
-    for _, _, u, m in qq:
-        v = next((v for _, t, v in m if t == "2.2.04"), None)
-        if v:
-            dom[u][v] += 1
-    for k, (u, ct) in enumerate(sorted(dom.items(), key=lambda x: -sum(x[1].values()))):
-        s_ = sum(ct.values()); prim = vend.get(ct.most_common(1)[0][0]) or "?"
-        print(f"usuário {k + 1}: parte dos novos {faixa(s_, n)}; vendedor mais comum {faixa(ct.most_common(1)[0][1], s_)}; nome parecido com o vendedor: {u[:4].lower() == prim[:4].lower() and bool(u)}; vazio: {not u}")
-    print("mesmo vendedor no 1o movimento e na 1a venda:", faixa(sum(1 for *_, m in qq if (a := next((v for _, t, v in m if t in ("2.2.04", "2.1.03", "2.1.01") and v), None)) and a == next((v for _, t, v in m if t == "2.2.04"), None)), sum(any(t == "2.2.04" for _, t, _ in m) for *_, m in qq)))
+    B = "FROM erp_fcfo f WHERE f.CODEMPRESA=1 AND f._removido_em IS NULL AND f.DATACRIACAO >= '2026-01-01'"
+    n = q(f"SELECT COUNT(*) {B}")[0][0]
+    M = "m.CODCFO=f.CODCFO AND m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C'"
+    for t, x, y, z in q(f"SELECT COALESCE(TIPO,''), COUNT(*), SUM(EXISTS(SELECT 1 FROM erp_tmov m WHERE {M} AND m.CODTMV='2.2.04')), SUM(EXISTS(SELECT 1 FROM erp_tmov m WHERE {M} AND m.CODTMV LIKE '1.%')) {B} GROUP BY 1"):
+        print("tipo", t[:2], faixa(x, n), "| com venda", faixa(y, x), "| com compra", faixa(z, x))
+    U = "EXISTS(SELECT 1 FROM erp_tvendedor v WHERE v.CODEMPRESA=1 AND v._removido_em IS NULL AND TRIM(v.IDUSU)=TRIM(f.CREDITO_USUARIO))"
+    print("vendedores com usuário:", faixa(*q("SELECT SUM(COALESCE(IDUSU,'')<>''), COUNT(*) FROM erp_tvendedor WHERE CODEMPRESA=1 AND _removido_em IS NULL")[0]))
+    print("usuário ligado a mais de um vendedor:", bool(q("SELECT 1 FROM erp_tvendedor WHERE CODEMPRESA=1 AND _removido_em IS NULL AND COALESCE(IDUSU,'')<>'' GROUP BY IDUSU HAVING COUNT(*)>1 LIMIT 1")))
+    print("novos cujo usuário é de vendedor:", faixa(q(f"SELECT SUM({U}) {B}")[0][0], n))
+    S = f"NOT EXISTS(SELECT 1 FROM erp_tmov m WHERE {M} AND m.CODTMV IN ('2.2.04','2.1.01','2.1.03') AND COALESCE(m.CODVEN1,'')<>'')"
+    k = q(f"SELECT COUNT(*) {B} AND {S}")[0][0]
+    print("sem vendedor pelo movimento:", faixa(k, n), "| destes, tipo C", faixa(q(f"SELECT SUM(TIPO='C') {B} AND {S}")[0][0], k), "| usuário de vendedor", faixa(q(f"SELECT SUM({U}) {B} AND {S}")[0][0], k), "| CODVEN preenchido", faixa(q(f"SELECT SUM(COALESCE(CODVEN,'')<>'') {B} AND {S}")[0][0], k))
     con.close()
 
 
