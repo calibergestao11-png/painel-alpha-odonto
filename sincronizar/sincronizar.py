@@ -21,6 +21,9 @@ PEDIDO = ["2.1.01"]
 STATUS_PENDENTE = ["D"]               # coluna STATUSPEDIDO
 LIQUIDO = ("(COALESCE(VALORBRUTO,0) - COALESCE(VALORDESC,0)"
            " - COALESCE(VALORDESCITENS,0) - COALESCE(VALORDESP,0))")
+# Cadastro repetido do mesmo vendedor: {código repetido: código que fica}. Tudo soma no que fica.
+UNIR = {"021": "022"}
+VENDEDOR = "CASE CODVEN1 " + " ".join(f"WHEN '{a}' THEN '{b}'" for a, b in UNIR.items()) + " ELSE COALESCE(CODVEN1,'') END"
 ATIVO = "CODEMPRESA = %s AND _removido_em IS NULL AND COALESCE(STATUS,'') <> 'C'"
 
 SEGREDOS = ("MYSQL_HOST", "MYSQL_BANCO", "MYSQL_USUARIO", "MYSQL_SENHA",
@@ -90,27 +93,27 @@ def ler(con):
         "SELECT CODVEN, TRIM(NOME) FROM erp_tvendedor WHERE CODEMPRESA = %s AND _removido_em IS NULL",
         [EMPRESA])
     vendas = consulta(
-        f"""SELECT DATE(DATAEMISSAO), COALESCE(CODVEN1,''), SUM(CODTMV IN %s),
+        f"""SELECT DATE(DATAEMISSAO), {VENDEDOR}, SUM(CODTMV IN %s),
                    SUM(IF(CODTMV IN %s, 1, -1) * {LIQUIDO})
             FROM erp_tmov WHERE {ATIVO} AND CODTMV IN %s AND DATAEMISSAO IS NOT NULL
             GROUP BY 1, 2""",
         [VENDA, VENDA, EMPRESA, VENDA + DEVOLUCAO])
     orcamentos = consulta(
-        f"""SELECT DATE(DATAEMISSAO), COALESCE(CODVEN1,''), COUNT(*),
+        f"""SELECT DATE(DATAEMISSAO), {VENDEDOR}, COUNT(*),
                    SUM(COALESCE(STATUSPEDIDO,'') IN %s),
                    SUM(IF(COALESCE(STATUSPEDIDO,'') IN %s, {LIQUIDO}, 0))
             FROM erp_tmov WHERE {ATIVO} AND CODTMV IN %s AND DATAEMISSAO IS NOT NULL
             GROUP BY 1, 2""",
         [STATUS_PENDENTE, STATUS_PENDENTE, EMPRESA, ORCAMENTO])
     abertos = consulta(
-        f"""SELECT IDMOV, DATE(DATAEMISSAO), CODCFO, COALESCE(CODVEN1,''), {LIQUIDO}
+        f"""SELECT IDMOV, DATE(DATAEMISSAO), CODCFO, {VENDEDOR}, {LIQUIDO}
             FROM erp_tmov WHERE {ATIVO} AND CODTMV IN %s AND STATUSPEDIDO IN %s AND DATAEMISSAO IS NOT NULL""",
         [EMPRESA, ORCAMENTO, STATUS_PENDENTE])
     clientes = dict(consulta(
         """SELECT CODCFO, COALESCE(NULLIF(TRIM(NOMEFANTASIA),''), TRIM(NOME))
            FROM erp_fcfo WHERE CODEMPRESA = %s AND _removido_em IS NULL""", [EMPRESA]))
     novos = consulta(
-        """SELECT c.CODCFO, DATE_FORMAT(c.DATACRIACAO, '%%Y-%%m'), m.CODTMV, m.CODVEN1, DATE_FORMAT(m.DATAEMISSAO, '%%Y-%%m')
+        f"""SELECT c.CODCFO, DATE_FORMAT(c.DATACRIACAO, '%%Y-%%m'), m.CODTMV, {VENDEDOR}, DATE_FORMAT(m.DATAEMISSAO, '%%Y-%%m')
            FROM erp_fcfo c LEFT JOIN erp_tmov m ON m.CODCFO = c.CODCFO AND m.CODEMPRESA = c.CODEMPRESA
              AND m._removido_em IS NULL AND COALESCE(m.STATUS,'') <> 'C' AND m.CODTMV IN %s
              AND m.DATAEMISSAO < LAST_DAY(c.DATACRIACAO) + INTERVAL 1 DAY
@@ -119,7 +122,7 @@ def ler(con):
     # Lucratividade por mês e vendedor. VALORFINANCEIRO do item é o custo dele no dia da venda. O líquido da nota é
     # dividido entre os itens com e sem custo pelo valor deles; devolução desconta o faturamento e o custo.
     lucro = consulta(
-        f"""SELECT DATE_FORMAT(DATAEMISSAO, '%%Y-%%m'), COALESCE(CODVEN1,''),
+        f"""SELECT DATE_FORMAT(DATAEMISSAO, '%%Y-%%m'), {VENDEDOR},
                    SUM(IF(CODTMV IN %s, 1, -1) * {LIQUIDO} * com / tudo), SUM(IF(CODTMV IN %s, 1, -1) * custo),
                    SUM(IF(CODTMV IN %s, 1, -1) * {LIQUIDO} * (tudo - com) / tudo)
             FROM erp_tmov JOIN (
@@ -135,7 +138,7 @@ def ler(con):
     if not vendas:
         raise Falha("a consulta de vendas voltou vazia; nada foi alterado no Supabase")
     return {
-        "vendedores": [{"cod": c, "nome": n or f"Vendedor {c}"} for c, n in vendedores],
+        "vendedores": [{"cod": c, "nome": n or f"Vendedor {c}"} for c, n in vendedores if c not in UNIR],
         "vendas": [{"dia": d, "ven": v, "qtd": int(q), "valor": x} for d, v, q, x in vendas],
         # Um total por dia. A coluna se chama "mes" porque antes era um por mês.
         "orcamentos": [{"mes": m, "ven": v, "emitidos": n, "pendentes": int(p), "valor_pendente": x}
