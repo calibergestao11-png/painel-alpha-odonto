@@ -174,9 +174,48 @@ def main():
     def q(sql, args=None):
         c.execute(sql, args)
         return c.fetchall()
-    for t in ("erp_tmovitens", "erp_tmov", "erp_tproduto", "erp_tprodsaldo"):
-        print("colunas", t, " ".join(f"{a}:{b}" for a, b in q("SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION", [t])))
-    print("tabelas com custo:", " ".join(sorted({f"{a}.{b}" for a, b in q("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND (COLUMN_NAME LIKE '%CUSTO%' OR COLUMN_NAME LIKE '%MARGEM%' OR COLUMN_NAME LIKE '%LUCRO%')")})))
+    from collections import defaultdict
+    V = "m.CODEMPRESA=1 AND m._removido_em IS NULL AND COALESCE(m.STATUS,'')<>'C' AND m.DATAEMISSAO>='2026-01-01'"
+    for t in ("erp_trelsld", "erp_tprodcustohist", "erp_foto_tprodsaldo"):
+        print("colunas", t, " ".join(f"{a}:{b}" for a, b in q("SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION", [t])), "| tem linhas:", bool(q(f"SELECT 1 FROM {t} LIMIT 1")))
+    f = lambda x: float(x or 0)
+    itens = q(f"""SELECT m.IDMOV, i.QUANTIDADE, i.PRECOUNITARIO, i.VALORDESC, i.VALORDESP, i.VALORTOTALITEM, i.VALORFINANCEIRO, i.VALORUNITARIO, i.PRECOLIQUIDO, i.PRECOBASE, i.PONTOEQUILIBRIO, i.MARGEMLUCRO, i.FATCONVUND, i.FATORCONVUND,
+        p.CUSTOMEDIO, p.CUSTOUNITARIO, p.ULTPRECOCOMPRA, p.CUSTOREPOSICAOA, p.CUSTOREPOSICAOB, p.CODPRD, p.DATACUSTOMEDIO, p.DTCUSTOUNITARIO, m.DATAEMISSAO, p.NAOESTOCAVEL, i.IDMOVORIGEM, i.CODPRD, m.CODTMV, i.CODVEN1, m.CODVEN1
+        FROM erp_tmov m JOIN erp_tmovitens i ON i.IDMOV=m.IDMOV AND i.CODEMPRESA=m.CODEMPRESA AND i._removido_em IS NULL
+        LEFT JOIN erp_tproduto p ON p.CODPRD=i.CODPRD AND p.CODEMPRESA=i.CODEMPRESA AND p._removido_em IS NULL WHERE {V} AND m.CODTMV IN ('2.2.04','2.3.01','2.3.05')""")
+    N = "IDMOV QTD PU DESC DESP TOT VFIN VUNIT PLIQ PBASE PEQ MARG FCU FCU2 cmedio cunit ultcompra repA repB PRD dmed dunit DIA NAOEST ORIG PROD TMV VEN MVEN".split()
+    itens = [dict(zip(N, r)) for r in itens]
+    vd, dv = [x for x in itens if x["TMV"] == "2.2.04"], [x for x in itens if x["TMV"] != "2.2.04"]
+    liq = lambda x: f(x["QTD"]) * f(x["PU"]) - f(x["DESC"])
+    T = sum(map(liq, vd))
+    cab = {r[0]: [f(z) for z in r[2:]] + [r[1]] for r in q(f"SELECT IDMOV, CODTMV, VALORBRUTO, VALORDESC, VALORDESCITENS, VALORDESP, VALORLIQUIDO, VALORFRETE FROM erp_tmov m WHERE {V} AND CODTMV IN ('2.2.04','2.3.01','2.3.05')")}
+    soma = defaultdict(lambda: [0, 0, 0])
+    for x in itens:
+        s = soma[x["IDMOV"]]; s[0] += f(x["QTD"]) * f(x["PU"]); s[1] += f(x["DESC"]); s[2] += f(x["TOT"])
+    ven = [(k, v) for k, v in cab.items() if v[6] == "2.2.04"]
+    print("notas de venda sem item:", faixa(sum(k not in soma for k, _ in ven), len(ven)))
+    for n, g in (("bruto da nota = qtd x preço", lambda v, s: abs(v[0] - s[0]) < .06), ("bruto da nota = total dos itens", lambda v, s: abs(v[0] - s[2]) < .06), ("desconto dos itens = soma dos itens", lambda v, s: abs(v[2] - s[1]) < .06),
+                 ("total dos itens = qtd x preço - desconto", lambda v, s: abs(s[2] - s[0] + s[1]) < .06), ("tem desconto na nota", lambda v, s: v[1] > 0), ("tem desconto no item", lambda v, s: s[1] > 0), ("tem despesa", lambda v, s: v[3] > 0), ("tem frete", lambda v, s: v[5] > 0)):
+        print(n + ":", faixa(sum(bool(g(v, soma[k])) for k, v in ven), len(ven)))
+    print("itens: produto achado", faixa(sum(x["PRD"] is not None for x in vd), len(vd)), "| fator de unidade diferente de 1", faixa(sum(f(x["FCU"]) not in (0, 1) or f(x["FCU2"]) not in (0, 1) for x in vd), len(vd)), "| sem estoque", faixa(sum((x["NAOEST"] or "") in ("S", "1", "T") for x in vd), len(vd)),
+          "| vendedor do item igual ao da nota", faixa(sum((x["VEN"] or "") == (x["MVEN"] or "") for x in vd), len(vd)), "| preço zero", faixa(sum(liq(x) <= 0 for x in vd), len(vd)))
+    def mede(n, custo):  # custo unitário; parte do faturamento
+        com = [x for x in vd if custo(x) > 0]
+        ok = [x for x in com if custo(x) * f(x["QTD"]) < liq(x)]
+        pl = [x for x in ok if custo(x) * f(x["QTD"]) >= .1 * liq(x)]
+        print(f"CUSTO {n}: preenchido {faixa(sum(map(liq, com)), T)} do faturamento; menor que o preço {faixa(sum(map(liq, ok)), T)}; e pelo menos 10% do preço {faixa(sum(map(liq, pl)), T)}")
+    for k in ("cmedio", "cunit", "ultcompra", "repA", "repB", "PEQ", "PBASE"):
+        mede(k, lambda x, k=k: f(x[k]))
+    mede("VALORFINANCEIRO/qtd", lambda x: f(x["VFIN"]) / f(x["QTD"]) if f(x["QTD"]) else 0)
+    mede("VALORFINANCEIRO", lambda x: f(x["VFIN"]))
+    mede("VALORUNITARIO", lambda x: f(x["VUNIT"]))
+    com = [x for x in vd if f(x["VFIN"]) and f(x["cmedio"]) and f(x["QTD"])]
+    print("VFIN: igual ao total do item", faixa(sum(abs(f(x["VFIN"]) - liq(x)) < .06 or abs(f(x["VFIN"]) - f(x["TOT"])) < .06 for x in com), len(com)), "| perto (10%) do custo médio atual x qtd", faixa(sum(abs(f(x["VFIN"]) / (f(x["cmedio"]) * f(x["QTD"])) - 1) < .1 for x in com), len(com)))
+    com = [x for x in vd if f(x["cmedio"]) and f(x["cunit"])]
+    print("custo médio e unitário até 10% um do outro:", faixa(sum(abs(f(x["cmedio"]) / f(x["cunit"]) - 1) < .1 for x in com), len(com)), "| margem gravada no item:", faixa(sum(f(x["MARG"]) != 0 for x in vd), len(vd)))
+    com = [x for x in vd if x["dmed"]]
+    print("custo médio mudou depois da venda:", faixa(sum(x["dmed"] > x["DIA"] for x in com), len(com)), "| unitário:", faixa(sum(x["dunit"] > x["DIA"] for x in vd if x["dunit"]), len([1 for x in vd if x["dunit"]])))
+    print("devoluções: com item de origem", faixa(sum(bool(x["ORIG"]) for x in dv), len(dv)), "| com custo médio", faixa(sum(f(x["cmedio"]) > 0 for x in dv), len(dv)), "| VFIN", faixa(sum(f(x["VFIN"]) > 0 for x in dv), len(dv)), "| origem na venda", faixa(sum(1 for x in dv if x["ORIG"] and q("SELECT CODTMV FROM erp_tmov WHERE CODEMPRESA=1 AND IDMOV=%s", [x["ORIG"]])), len(dv)))
     con.close()
 
 
