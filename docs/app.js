@@ -128,7 +128,7 @@ async function comissoes({ano, mes, mesN, hoje}) {
     if (novos.length) { const k = clientes.get(c); y.cadastros = k?.cadastrados ?? 0; y.novos = k?.compraram ?? 0; }
     y.semanas = R.semanasBatidas({meta: metaMes[c], dias: y.dias, cal: R.comFerias(cal, base.folgas.ferias.filter(f => f.ven === c), hoje)}, cal.semanas);
     const itens = linhas.filter(l => l.ven === c).map(l => ({...R.apurar({...l, alvo: n(l.alvo), peso: +l.peso, resultado: n(l.resultado)}, porId.get(l.meta).origem, mes > atual ? {...y, pend: null} : y, metaMes[c], R.menosMelhor(porId.get(l.meta))), fixado: n(l.alvo)}));
-    v.set(c, {itens, validas: y.semanas?.validas ?? cal.semanas.map((_, i) => i + 1), ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
+    v.set(c, {itens, ...R.comissaoDe(y.valor, metaMes[c], {basica: +(r?.basica ?? 0), limite: +(r?.limite ?? 1), concorre: r?.concorre ?? true}, itens)}); }
   return {ano, mes, mesN, falta, sql: SQL_TABELAS, parcial: mes === atual, futuro: mes > atual, semanas: cal.semanas, comEscolha: linhas.some(l => 'semanas' in l), metas, semVendedor: clientes.get('')?.cadastrados ?? 0, equipe, metaMes, nome, totais, v,
     anterior: `${T.MESES[+ant.slice(5) - 1].toLowerCase()} de ${ant.slice(0, 4)}`, ...doAnoTodo};
 }
@@ -258,7 +258,7 @@ async function gravar(alvo, acao, ok, {reler, erros = {}} = {}) {
 
 function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
   const tab = t => sb.from('painel_' + t), ERRO = 'Nada foi salvo: corrija os valores destacados. Use só números, como 0,125 ou 166.000,00. Percentuais vão até três casas. O alvo só pode ser zero nas metas em que menos é melhor, e a meta semanal precisa de ao menos uma semana marcada.';
-  const semanal = id => metas.find(m => m.id === id).origem === 'semanas', maximo = i => i.peso * (!semanal(i.meta) ? 1 : (v.get(i.ven)?.validas ?? semanas.map((_, k) => k + 1)).filter(k => !i.semanas || i.semanas.includes(k)).length);
+  const semanal = id => metas.find(m => m.id === id).origem === 'semanas';
   // Lê os campos de uma linha. Devolve nulo e destaca o que estiver errado.
   const campos = q => { const r = {}; let ruim = false; const caixas = [...q.querySelectorAll('[data-semana]')], marcadas = caixas.filter(c => c.checked && !c.closest('[hidden]'));
     if (caixas.length && !caixas[0].closest('[hidden]')) { r.semanas = marcadas.length === caixas.length ? null : marcadas.map(c => +c.dataset.semana);
@@ -275,8 +275,6 @@ function ligarComissao({mes, semanas, comEscolha, metas, v, equipe, anterior}) {
     const fora = novos.length === 1 && regras.find(r => r.ven === novos[0].ven && !r.concorre);
     if (fora) { avisar(`${nome(fora.ven)} não concorre ao adicional. Marque “Concorre ao adicional” antes de escolher metas.`); return null; }
     itens.push(...novos.filter(i => !regras.some(r => r.ven === i.ven && !r.concorre)));
-    for (const ven of new Set(itens.map(i => i.ven))) { const t = R.arred(R.soma(itens.filter(i => i.ven === ven).map(maximo))), max = regras.find(r => r.ven === ven)?.limite ?? 1;
-      if (t > max) { avisar(`Nada foi salvo: os pesos de ${nome(ven)} somam ${T.num(t, 3)}%, acima do limite de ${T.num(max, 3)}%.${itens.some(i => i.ven === ven && semanal(i.meta)) ? ' A meta semanal conta o peso de cada semana marcada.' : ''}`); return null; } }
     return {regras, itens}; };
   /** Grava e confere o que ficou: um banco sem a última atualização arredonda os percentuais para duas casas. */
   const guardar = async (t, l, pcts) => { if (!l.length) return {error: null};

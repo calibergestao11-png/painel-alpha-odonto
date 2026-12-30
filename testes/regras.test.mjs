@@ -114,3 +114,8 @@ test('orçamentos pendentes: menos é melhor, e o alvo pode ser zero', () => {
   const m = resultado => apurar({alvo: 0, peso: .1, resultado}, 'manual', {}, undefined, true).batida;
   assert.deepEqual([m(null), m(0), m(2)], [null, true, false]);
 });
+
+test('os pesos podem passar do limite, e a comissão para nele', () => {
+  const i = apurar({alvo: 1, peso: .7, resultado: 1}, 'manual', {}), r = comissaoDe(200000, 100000, {basica: 0, limite: 1}, [i, i]);
+  assert.deepEqual([r.pesos, r.batido, r.vAdicional], [1.4, 1, 2000]);
+});
