@@ -113,9 +113,12 @@ grant execute on function public.painel_salvar_metas(integer, jsonb) to authenti
 create table if not exists public.painel_comissao_metas (
   id bigint generated always as identity primary key,
   nome text not null unique check (length(nome) between 1 and 60),
-  origem text not null check (origem in ('faturamento','pedidos','ticket','conversao','manual')));
--- alvo nulo em faturamento: vale a meta da aba Metas. resultado: só nas manuais.
--- peso: quanto a meta batida paga, em % do faturamento do vendedor.
+  origem text not null);
+alter table public.painel_comissao_metas drop constraint if exists painel_comissao_metas_origem_check;
+alter table public.painel_comissao_metas add constraint painel_comissao_metas_origem_check
+  check (origem in ('faturamento','semanas','pedidos','ticket','conversao','manual'));
+-- alvo nulo: em faturamento vale a meta da aba Metas; em semanas não se usa. resultado: só nas manuais.
+-- peso: quanto a meta batida paga, em % do faturamento do vendedor. Em semanas, vale por semana batida.
 create table if not exists public.painel_comissoes (
   mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
   meta bigint not null references public.painel_comissao_metas (id),

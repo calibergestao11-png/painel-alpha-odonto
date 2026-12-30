@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apurar, calendario, comFerias, comissaoDe, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -64,10 +64,21 @@ test('comissão', () => {
   assert.deepEqual(a({}, 'faturamento', 200000), [200000, true]); assert.deepEqual(a({}, 'faturamento'), [null, null]); assert.deepEqual(a({alvo: 210000}, 'faturamento', 1), [210000, false]);
   assert.deepEqual(a({alvo: 100, resultado: 0}, 'manual'), [100, false]); assert.deepEqual(a({alvo: 100}, 'manual'), [100, null]); assert.deepEqual(a({alvo: 85}, 'conversao'), [85, true]);
   // Pesos 0,10 + 0,20 batidos e 0,70 não batido, sobre 200.000: 600 de adicional, só se bateu a meta de faturamento.
-  const itens = [{peso: .1, batida: true}, {peso: .2, batida: true}, {peso: .7, batida: false}], c = (meta, b = 0) => comissaoDe(200000, meta, {basica: b, limite: 1}, itens);
+  const itens = [{ganho: .1, maximo: .1}, {ganho: .2, maximo: .2}, {ganho: 0, maximo: .7}], c = (meta, b = 0) => comissaoDe(200000, meta, {basica: b, limite: 1}, itens);
   assert.deepEqual([c(150000).liberou, c(150000).batido, c(150000).pesos, c(150000).total], [true, .3, 1, 600]);
   assert.deepEqual([c(250000, 2).liberou, c(250000, 2).total], [false, 4000]); assert.deepEqual([c(undefined).liberou, c(undefined).total], [null, 0]);
   assert.equal(comissaoDe(200000, 150000, {basica: 2, limite: 1, concorre: false}, itens).total, 4000);
   assert.equal(c(200000, 2).total, 4600); assert.equal(comissaoDe(-50, 10, {basica: 2, limite: 1}, []).total, 0);
 });
 test('variação mês a mês', () => assert.deepEqual(variacoes([100, 150, 75, 0, 50]), [null, 50, -50, -100, null]));
+test('semanas batidas', () => {
+  // Meta 200.000 em 20 dias úteis: 10.000 por dia. Semanas de dezembro: 4, 5, 5, 3 e 3 dias úteis.
+  const dias = {'2026-12-01': {valor: 40000}, '2026-12-08': {valor: 60000}, '2026-12-15': {valor: 49000}, '2026-12-22': {valor: 30000}};
+  assert.deepEqual(semanasBatidas({meta: 200000, cal, dias}, cal.semanas), {batidas: [1, 2, 4], total: 5});
+  // De férias na primeira semana, ela não conta e as outras pesam mais (12.500 por dia).
+  assert.deepEqual(semanasBatidas({meta: 200000, cal: comFerias(cal, [{de: '2026-12-01', ate: '2026-12-04'}], '2026-12-29'), dias}, cal.semanas), {batidas: [], total: 4});
+  assert.equal(semanasBatidas({meta: undefined, cal, dias}, cal.semanas), null);
+const x = {semanas: {batidas: [1, 2, 4], total: 5}}, i = apurar({alvo: null, peso: .1}, 'semanas', x), f = {basica: 0, limite: 1};
+  assert.deepEqual([i.resultado, i.pct, comissaoDe(200000, 150000, f, [i]).pesos, comissaoDe(200000, 150000, f, [i]).total], [3, 60, .5, 600]);
+  assert.equal(comissaoDe(200000, 250000, f, [i]).total, 0); assert.equal(apurar({alvo: null, peso: .1}, 'semanas', {semanas: null, semanasDoMes: 5}).maximo, .5);
+});
