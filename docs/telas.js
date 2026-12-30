@@ -81,12 +81,18 @@ export function telaAno({v, edita, ano, hoje, nome, totais}) {
   const linha = (n, vals, f, t, k) => tr([h(n), ...vals.map((x, i) => i > ultimo ? '–' : f(x)), `<b>${f(t)}</b>`], k), rs = x => reais(x), nm = x => num(x);
   const quadros = totais(v).map(([n, l]) => [n, R.metaPorMes(l)]), geral = quadros[0][1];
   const lm = (n, x, k) => tr([n, reais(x.meta), reais(x.valor), selo(x.pct), reais(x.deveria), gap(x.gap)], k);
-  const metas = `<section class="card"><h2>Meta total x realizado por mês em ${ano}</h2><p>${geral.com ? `A meta soma os vendedores com venda no mês. “Deveria estar” é a meta pelos dias úteis já passados: com 50% dos dias, 50% da meta. Em mês fechado, é a meta inteira.${geral.com < ultimo + 1 ? ' Mês sem meta digitada aparece sem comparação e fica fora do total.' : ''}` : `Ainda não há metas de ${ano}.${edita ? ' Digite-as na aba Metas para comparar.' : ''}`}</p>
-${geral.com ? `<div class="graf" data-g="metaMes"></div>` : ''}</section>
-${geral.com ? `<section class="grade">${quadros.map(([n, q]) => `<div class="card"><h2>${h(n)}</h2>${tabela(['Mês', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo'],
-    [...q.meses.slice(0, ultimo + 1).map((x, i) => lm(MESES[i] + (i === corrente ? '*' : ''), x)), ...(q.total ? [lm(q.com > 1 ? `Total (${q.com} meses com meta)` : 'Total (1 mês com meta)', q.total, 'total')] : [])], 'denso')}</div>`).join('')}</section>` : ''}`;
+  // Resumo no topo: só os meses com meta, para não comparar a meta de alguns com o resultado do ano inteiro.
+  const comMeta = MESES.filter((_, i) => geral.meses[i].meta).map(m => m.toLowerCase()), n = comMeta.length, faltam = ultimo + 1 - n;
+  const quais = n === 1 ? comMeta[0] : n > 1 ? comMeta.slice(0, -1).join(', ') + ' e ' + comMeta.at(-1) : '';
+  const resumo = `<section class="card"><h2>Meta total x resultado total em ${ano}</h2>${n ? `<p>${faltam ? `<b>Considera só ${quais}</b>, ${n === 1 ? 'o mês' : 'os meses'} com meta digitada. ${faltam === 1 ? 'Falta a meta de 1 mês' : `Faltam as metas de ${faltam} meses`}${edita ? '; digite na aba Metas' : ''}.` : `Soma ${corrente >= 0 ? `de janeiro a ${MESES[ultimo].toLowerCase()}` : 'dos 12 meses'}.`}${corrente >= 0 && geral.meses[corrente].meta ? ` ${MESES[corrente]} está em andamento.` : ''}</p>
+${tabela(['', 'Meta total', 'Resultado total', '% atingido', 'Deveria estar', 'Gap no ritmo'], quadros.map(([nm, q]) => lm(h(nm), q.total ?? {}, 'total')), 'resumo')}` : `<p>Ainda não há metas de ${ano}.${edita ? ' Digite-as na aba Metas para comparar.' : ''}</p>`}</section>`;
+  const metas = n ? `<section class="card"><h2>Meta total x realizado por mês em ${ano}</h2><p>A meta soma os vendedores com venda no mês. “Deveria estar” é a meta pelos dias úteis já passados: com 50% dos dias, 50% da meta. Em mês fechado, é a meta inteira.${faltam ? ' Mês sem meta digitada aparece sem comparação e fica fora do total.' : ''}</p>
+<div class="graf" data-g="metaMes"></div></section>
+<section class="grade">${quadros.map(([n, q]) => `<div class="card"><h2>${h(n)}</h2>${tabela(['Mês', 'Meta', 'Realizado', '% atingido', 'Deveria estar', 'Gap no ritmo'],
+    [...q.meses.slice(0, ultimo + 1).map((x, i) => lm(MESES[i] + (i === corrente ? '*' : ''), x)), ...(q.total ? [lm(q.com > 1 ? `Total (${q.com} meses com meta)` : 'Total (1 mês com meta)', q.total, 'total')] : [])], 'denso')}</div>`).join('')}</section>` : '';
   const evolucao = totais(v).map(([n, l]) => { const a = porMes(l, 'valor').slice(0, ultimo + 1); return {nome: n, v: a, varia: R.variacoes(a)}; });
   const html = `${cartoes(cards)}
+${resumo}
 <section class="card"><h2>Faturamento mensal por vendedor em ${ano}</h2>${corrente >= 0 ? `<p>* Mês em andamento, até ${dm(hoje)}. A variação dele compara o mês parcial com o anterior inteiro.</p>` : ''}
 ${tabela(['Vendedor', ...M.map((n, i) => n + (i === corrente ? '*' : '')), 'Total ' + ano], [...[...v].map(([c, x]) => linha(nome(c), x.valor, rs, R.soma(x.valor))), ...totais(v).flatMap(([n, l]) => {
     const a = porMes(l, 'valor'), q = porMes(l, 'qtd');

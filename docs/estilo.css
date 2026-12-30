@@ -26,6 +26,7 @@ small{color:var(--tx2);font-size:13px}
 .graf{margin-top:12px}.graf svg{display:block;width:100%;overflow:visible}
 .graf text{fill:var(--tx2);font-size:12px;font-variant-numeric:tabular-nums}.graf text.v{fill:var(--tx);font-weight:600}.graf text.g{fill:var(--tx);font-size:32px;font-weight:700;font-variant-numeric:normal}
 .leg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--tx2);margin-bottom:8px}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.resumo td{font-size:16px;padding:12px 10px}
 .leg i.traco{height:3px;width:16px;background:var(--tx);vertical-align:middle}
 .rola{overflow:auto;margin-top:12px}.alta{max-height:480px}
 table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
