@@ -149,12 +149,11 @@ export const menosMelhor = m => m?.origem === 'pendentes' || !!m?.menor;
 export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], pendentes: ['Orçamentos pendentes', ''], manual: ['Digitado por mim', '']};
 
 /** Semanas em que o vendedor bateu a meta da própria semana (a do mês pelos dias úteis dele nela). Nulo sem meta no mês.
- *  linha: {meta, cal, dias}. Semana sem dia útil para ele, como nas férias, não conta. */
+ *  linha: {meta, cal, dias}. Semana sem dia útil para ele vai em ferias. */
 export function semanasBatidas({meta, cal, dias}, semanas) {
   if (!meta || !cal.uteis) return null;
-  const nas = (s, d) => d >= s.de && d <= s.ate, r = {batidas: [], validas: []};
-  semanas.forEach((s, i) => { const uteis = Object.keys(cal.dias).filter(d => cal.dias[d] && nas(s, d)).length; if (!uteis) return;
-    r.validas.push(i + 1);
+  const nas = (s, d) => d >= s.de && d <= s.ate, r = {batidas: [], ferias: []};
+  semanas.forEach((s, i) => { const uteis = Object.keys(cal.dias).filter(d => cal.dias[d] && nas(s, d)).length; if (!uteis) return void r.ferias.push(i + 1);
     if (soma(Object.keys(dias).filter(d => nas(s, d)).map(d => dias[d].valor)) >= meta * uteis / cal.uteis - .005) r.batidas.push(i + 1); });
   return r;
 }
@@ -164,9 +163,11 @@ export function semanasBatidas({meta, cal, dias}, semanas) {
  *  x: indicadores do vendedor no mês; metaMes: a da aba Metas. */
 export function apurar(c, origem, x, metaMes, menor = origem === 'pendentes') {
   const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv, cadastros: x.cadastros ?? null, novos: x.novos ?? null, pendentes: x.pend ?? null};
-  if (origem === 'semanas') { const vale = i => !c.semanas || c.semanas.includes(i), batidas = x.semanas?.batidas.filter(vale) ?? [], n = x.semanas ? batidas.length : null;
-    const total = x.semanas ? x.semanas.validas.filter(vale).length : c.semanas?.length ?? x.semanasDoMes;
-    return {...c, origem, alvo: null, batidas, total, resultado: n, pct: n === null || !total ? null : 100 * n / total, batida: n === null ? null : n > 0, ganho: c.peso * (n ?? 0), maximo: c.peso * total}; }
+  if (origem === 'semanas') { const vale = i => !c.semanas || c.semanas.includes(i), das = k => x.semanas?.[k].filter(vale) ?? [];
+    // Semana inteira de férias não tem meta: é paga se o vendedor bateu a meta de faturamento do mês.
+    const batidas = das('batidas'), ferias = das('ferias'), pagas = !!metaMes && x.valor >= metaMes, n = x.semanas ? batidas.length + (pagas ? ferias.length : 0) : null;
+    const total = c.semanas?.length ?? x.semanasDoMes;
+    return {...c, origem, alvo: null, batidas, ferias, pagas, total, resultado: n, pct: n === null ? null : 100 * n / total, batida: n === null ? null : n > 0, ganho: c.peso * (n ?? 0), maximo: c.peso * total}; }
   const resultado = origem === 'manual' ? c.resultado : doSistema[origem], alvo = c.alvo ?? (origem === 'faturamento' ? metaMes ?? null : null);
   const pronto = (menor ? alvo !== null : !!alvo) && resultado !== null, batida = pronto ? (menor ? resultado <= alvo : resultado >= alvo) : null;
   return {...c, origem, menor, alvo, resultado, pct: pronto && !menor ? 100 * resultado / alvo : null, batida, ganho: batida ? c.peso : 0, maximo: c.peso};
