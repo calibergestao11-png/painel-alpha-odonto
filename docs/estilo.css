@@ -48,7 +48,7 @@ tr:first-child th:first-child,td:first-child{position:sticky;left:0;z-index:1}th
 #comissoes{display:grid;gap:12px;min-width:0}#comissoes>*{min-width:0}
 .metas input{width:92px;text-align:right;padding:6px 8px}.metas td{padding:5px 4px}.metas td:first-child{padding-left:10px}
 .curta input[name=peso],.curta input[name=basica],.curta input[name=limite]{width:64px}.novo input[size]{width:auto}
-input[aria-invalid]{border:2px solid var(--ruim)}.acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+input.falta:placeholder-shown{border:2px solid var(--medio)}input[aria-invalid]{border:2px solid var(--ruim)}.acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .ok{margin:0;padding:10px 14px;border-radius:8px;color:var(--bom);background:var(--bomf)}
 .total b{font-weight:700}
 a{color:var(--acento)}

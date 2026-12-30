@@ -192,6 +192,14 @@ export function comissaoDe(fat, metaMes, {basica, limite, concorre = true}, iten
   return {fat, metaMes: metaMes ?? null, basica, limite, concorre, liberou, pesos: pesos('maximo'), batido, vBasica, vAdicional, total: cent(vBasica + vAdicional)};
 }
 
+/** Metas do mês para um vendedor que ainda não tem nenhuma: todas as que os outros têm, com o peso deles. O que muda de
+ *  um para outro não dá para adivinhar: o alvo vai em branco, e valem todas as semanas. O resultado digitado não vai junto. */
+export function metasDosOutros(itens, ven) {
+  const porMeta = new Map();
+  for (const i of itens) if (i.ven !== ven) porMeta.set(i.meta, [...(porMeta.get(i.meta) ?? []), i]);
+  const igual = (l, k) => l.every(i => String(i[k]) === String(l[0][k])) ? l[0][k] : null;
+  return [...porMeta.values()].map(l => ({mes: l[0].mes, ven, meta: l[0].meta, alvo: igual(l, 'alvo'), peso: l[0].peso, resultado: null, semanas: igual(l, 'semanas')}));
+}
 /** Percentuais da comissão têm três casas, como 0,125. */
 export const arred = p => Math.round(p * 1000) / 1000;
 /** Percentual digitado; aceita vírgula ou ponto: "0,125", "0.125". '' em null; inválido em NaN. */

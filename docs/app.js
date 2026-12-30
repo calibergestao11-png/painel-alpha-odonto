@@ -302,6 +302,16 @@ function ligarComissao({mes, semanas, comEscolha, desatualizado, corrigidas, met
     if (!vens.length) return avisar(c.ven.value === '*' ? 'Todos já têm essa meta neste mês. Altere na tabela.' : `${nome(c.ven.value)} já tem essa meta neste mês. Altere na tabela.`);
     const d = daTela(vens.map(ven => ({mes, ven, meta, resultado: null, semanas: null, ...r, ...(semanal(meta) && {alvo: null})})));
     if (d) gravar(ev.submitter, subir(d), `Meta ${metas.find(m => m.id === meta).nome} adicionada para ${d.itens.filter(i => i.meta === meta && vens.includes(i.ven)).map(i => nome(i.ven)).join(', ')}.`); };
+  // Quem passa a concorrer e ainda não tem metas no mês recebe as dos outros que concorrem. Devolve falso se nada foi gravado.
+  const lancarDosOutros = async (q, ven) => { const d = daTela(); if (!d) return false;
+    const novas = R.metasDosOutros(d.itens.filter(i => d.regras.find(r => r.ven === i.ven)?.concorre), ven); if (!novas.length) return null;
+    const faltam = novas.filter(i => i.alvo === null && !['semanas', 'faturamento'].includes(metas.find(m => m.id === i.meta).origem)).map(i => metas.find(m => m.id === i.meta).nome);
+    d.itens.push(...novas);
+    await gravar(q, subir(d), `Metas dos outros vendedores lançadas para ${nome(ven)}, com os mesmos pesos.${faltam.length ? ` Falta digitar o alvo de: ${faltam.join(', ')}.` : ''}`);
+    return q.disabled; }; // continua desativado quando gravou
+  raiz.querySelectorAll('[data-lancar]').forEach(b => { b.onclick = () => lancarDosOutros(b, b.dataset.lancar); });
+  raiz.querySelectorAll('[data-regra] [name=concorre]').forEach(q => { const ven = q.closest('tr').dataset.regra;
+    q.onchange = async () => { if (q.checked && !v.get(ven).itens.length && await lancarDosOutros(q, ven) === false) q.checked = false; }; });
   raiz.querySelectorAll('[data-tirar]').forEach(b => { const q = b.closest('tr');
     b.onclick = () => { const d = daTela([], q); if (d) gravar(b, depois(tab('comissoes').delete().eq('mes', mes).eq('ven', q.dataset.ven).eq('meta', q.dataset.meta), d), 'Meta removida do vendedor neste mês.'); }; });
   if ($('#copiar')) $('#copiar').onclick = async ev => { const b = ev.target, ant = t => tab(t).select('*').eq('mes', mesAnterior(mes)); b.disabled = true;

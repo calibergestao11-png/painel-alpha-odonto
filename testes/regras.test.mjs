@@ -1,7 +1,7 @@
 // node --test testes/*.mjs   (confere as contas com números fictícios)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, percentualDigitado, eraPendentes, foraDaMargem, margem, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
+import { apurar, calendario, comFerias, comissaoDe, contraAnoAnterior, diasUteis, feriados, indicadores, indicadoresTotal, lerPeriodo, mesmoNome, metaPorMes, percentualDigitado, eraPendentes, foraDaMargem, margem, metasDosOutros, semanasAcumuladas, semanasBatidas, uteisAte, variacoes, vazio, valorDigitado } from '../docs/regras.js';
 const extras = {'12-24': 'Véspera de Natal', '12-31': 'Véspera de Ano-Novo'}, cal = calendario('2026-12', '2026-12-29', extras);
 const perto = (a, b) => assert.ok(Math.abs(a - b) < .06, `${a} ≠ ${b}`);
 
@@ -132,4 +132,11 @@ test('margem de lucro', () => {
   assert.equal(margem(l), 40); assert.equal(margem([]), null); assert.equal(foraDaMargem(l), 10); assert.equal(foraDaMargem([]), 0);
   const a = (alvo, m) => apurar({alvo, peso: .1, resultado: null}, 'margem', {margem: m}).batida;
   assert.deepEqual([a(40, 40), a(40.5, 40), a(40, null), a(0, -5)], [true, false, null, null]);
+});
+
+test('metas de quem passa a concorrer', () => {
+  const i = (ven, meta, alvo, semanas = null) => ({mes: '2026-12', ven, meta, alvo, peso: .1, resultado: 40, semanas}), novo = (meta, alvo, semanas = null) => ({...i('1', meta, alvo, semanas), resultado: null});
+  assert.deepEqual(metasDosOutros([i('2', 1, 750), i('3', 1, 750), i('2', 2, 846), i('3', 2, 586), i('2', 3, 0), i('2', 4, null, [1, 3]), i('3', 4, null, [1, 3])], '1'),
+    [novo(1, 750), novo(2, null), novo(3, 0), novo(4, null, [1, 3])]);
+  assert.deepEqual(metasDosOutros([], '1'), []);
 });
