@@ -116,15 +116,19 @@ create table if not exists public.painel_comissao_metas (
   origem text not null);
 alter table public.painel_comissao_metas drop constraint if exists painel_comissao_metas_origem_check;
 alter table public.painel_comissao_metas add constraint painel_comissao_metas_origem_check
-  check (origem in ('faturamento','semanas','pedidos','ticket','conversao','cadastros','novos','manual'));
+  check (origem in ('faturamento','semanas','pedidos','ticket','conversao','cadastros','novos','pendentes','manual'));
+-- menor: menos é melhor; bate quem fica no alvo ou abaixo, e o alvo pode ser zero. Em 'pendentes' é sempre assim.
+alter table public.painel_comissao_metas add column if not exists menor boolean not null default false;
 -- alvo nulo: em faturamento vale a meta da aba Metas; em semanas não se usa. resultado: só nas manuais.
 -- peso: quanto a meta batida paga, em % do faturamento do vendedor. Em semanas, vale por semana batida.
 create table if not exists public.painel_comissoes (
   mes text not null check (mes ~ '^\d{4}-(0[1-9]|1[0-2])$'), ven text not null,
   meta bigint not null references public.painel_comissao_metas (id),
-  alvo numeric(14,2) check (alvo > 0), peso numeric(6,3) not null check (peso between 0 and 100),
+  alvo numeric(14,2) check (alvo >= 0), peso numeric(6,3) not null check (peso between 0 and 100),
   resultado numeric(14,2) check (resultado >= 0),
   primary key (mes, ven, meta));
+alter table public.painel_comissoes drop constraint if exists painel_comissoes_alvo_check;
+alter table public.painel_comissoes add constraint painel_comissoes_alvo_check check (alvo >= 0);
 -- semanas: as que valem na meta semanal, como {1,3}. Nulo: todas.
 alter table public.painel_comissoes add column if not exists semanas smallint[];
 -- basica: % pago sempre. limite: % adicional máximo, liberado só para quem bate a meta de faturamento.

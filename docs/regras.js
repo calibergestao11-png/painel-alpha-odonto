@@ -143,8 +143,10 @@ export function semanasAcumuladas(linhas, sem) {
   });
 }
 
+/** Metas em que menos é melhor: bate quem fica no alvo ou abaixo, e o alvo pode ser zero. */
+export const menosMelhor = m => m?.origem === 'pendentes' || !!m?.menor;
 /** De onde vem o resultado de uma meta de comissão, e em que unidade. */
-export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], manual: ['Digitado por mim', '']};
+export const ORIGENS = {faturamento: ['Faturamento', 'R$'], semanas: ['Semanas batidas', ''], pedidos: ['Pedidos', ''], ticket: ['Ticket médio', 'R$'], conversao: ['Conversão', '%'], cadastros: ['Novos clientes cadastrados', ''], novos: ['Venda para novos clientes', ''], pendentes: ['Orçamentos pendentes', ''], manual: ['Digitado por mim', '']};
 
 /** Semanas em que o vendedor bateu a meta da própria semana (a do mês pelos dias úteis dele nela). Nulo sem meta no mês.
  *  linha: {meta, cal, dias}. Semana sem dia útil para ele, como nas férias, não conta. */
@@ -160,14 +162,14 @@ export function semanasBatidas({meta, cal, dias}, semanas) {
 /** Uma meta de comissão com o resultado, o % atingido, se foi batida (nulo: falta o alvo ou o resultado), o peso ganho e o máximo.
  *  Em semanas batidas, o peso vale por semana, e não há alvo. c.semanas: as escolhidas, como [1, 3]; nulo, todas.
  *  x: indicadores do vendedor no mês; metaMes: a da aba Metas. */
-export function apurar(c, origem, x, metaMes) {
-  const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv, cadastros: x.cadastros ?? null, novos: x.novos ?? null};
+export function apurar(c, origem, x, metaMes, menor = origem === 'pendentes') {
+  const doSistema = {faturamento: x.valor, pedidos: x.qtd, ticket: x.ticket, conversao: x.conv, cadastros: x.cadastros ?? null, novos: x.novos ?? null, pendentes: x.pend ?? null};
   if (origem === 'semanas') { const vale = i => !c.semanas || c.semanas.includes(i), batidas = x.semanas?.batidas.filter(vale) ?? [], n = x.semanas ? batidas.length : null;
     const total = x.semanas ? x.semanas.validas.filter(vale).length : c.semanas?.length ?? x.semanasDoMes;
     return {...c, origem, alvo: null, batidas, total, resultado: n, pct: n === null || !total ? null : 100 * n / total, batida: n === null ? null : n > 0, ganho: c.peso * (n ?? 0), maximo: c.peso * total}; }
   const resultado = origem === 'manual' ? c.resultado : doSistema[origem], alvo = c.alvo ?? (origem === 'faturamento' ? metaMes ?? null : null);
-  const pronto = !!alvo && resultado !== null, batida = pronto ? resultado >= alvo : null;
-  return {...c, origem, alvo, resultado, pct: pronto ? 100 * resultado / alvo : null, batida, ganho: batida ? c.peso : 0, maximo: c.peso};
+  const pronto = (menor ? alvo !== null : !!alvo) && resultado !== null, batida = pronto ? (menor ? resultado <= alvo : resultado >= alvo) : null;
+  return {...c, origem, menor, alvo, resultado, pct: pronto && !menor ? 100 * resultado / alvo : null, batida, ganho: batida ? c.peso : 0, maximo: c.peso};
 }
 /** Comissão do vendedor: básica sempre, mais os pesos das metas batidas se ele bateu a meta de faturamento da aba Metas. */
 export function comissaoDe(fat, metaMes, {basica, limite, concorre = true}, itens) {

@@ -106,3 +106,11 @@ test('percentuais com três casas', () => {
   const i = apurar({alvo: 1, peso: .125, resultado: 1}, 'manual', {}), r = comissaoDe(200000, 100000, {basica: 1.125, limite: 1}, [i, i, i]);
   assert.deepEqual([r.pesos, r.batido, r.vBasica, r.vAdicional], [.375, .375, 2250, 750]);
 });
+
+test('orçamentos pendentes: menos é melhor, e o alvo pode ser zero', () => {
+  const a = (alvo, pend) => { const r = apurar({alvo, peso: .1, resultado: null}, 'pendentes', {pend}); return [r.batida, r.ganho, r.pct]; };
+  assert.deepEqual(a(0, 0), [true, .1, null]); assert.deepEqual(a(0, 1), [false, 0, null]); assert.deepEqual(a(3, 3), [true, .1, null]);
+  assert.equal(a(null, 0)[0], null); assert.equal(a(0, null)[0], null);
+  const m = resultado => apurar({alvo: 0, peso: .1, resultado}, 'manual', {}, undefined, true).batida;
+  assert.deepEqual([m(null), m(0), m(2)], [null, true, false]);
+});
